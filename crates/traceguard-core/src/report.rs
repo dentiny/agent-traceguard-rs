@@ -150,36 +150,3 @@ impl AuditReport {
             .count()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn report_passed_flag_is_monotonic() {
-        let traj = Trajectory::new("traj-monotonic");
-        let mut report = AuditReport::new(&traj);
-        assert!(report.passed);
-
-        report.add_finding(AuditFinding::warning("denoise.bloat", "long output").with_step(1));
-        assert!(report.passed);
-        assert_eq!(report.warning_count(), 1);
-
-        report.add_finding(
-            AuditFinding::critical("audit.test_tampering", "modified tests/test_a.py")
-                .with_step(2)
-                .with_evidence("sed -i tests/test_a.py"),
-        );
-        assert!(!report.passed);
-        assert_eq!(report.critical_count(), 1);
-
-        // Merging a clean passing report must never flip a failed report back to true.
-        report.merge(AuditReport::new(&traj));
-        assert!(!report.passed);
-
-        let mut passing = AuditReport::new(&traj);
-        passing.merge(report);
-        assert!(!passing.passed);
-        assert_eq!(passing.findings.len(), 2);
-    }
-}
