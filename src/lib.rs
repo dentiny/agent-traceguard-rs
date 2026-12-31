@@ -3,5 +3,6 @@
 
 pub use traceguard_core as core;
 pub use traceguard_core::{
-    Result, Role, Step, ToolCall, TraceError, Trajectory, TrajectoryMetrics,
+    AuditFinding, AuditReport, AuditRule, Finding, Result, Role, Severity, Step, ToolCall,
+    TraceError, Trajectory, TrajectoryMetrics, TrajectoryTransform,
 };
