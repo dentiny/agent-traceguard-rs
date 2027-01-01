@@ -2,12 +2,9 @@
 
 use traceguard_core::{AuditFinding, AuditRule, Role, Trajectory};
 
-use crate::extract::{
-    extract_shell_command, extract_write_paths, is_file_write_tool, is_shell_tool,
-    split_shell_segments, tokenize_shell,
-};
+use crate::extract::{PipelineCommand, ShellCommand, ToolCallExtractor};
 
-const PROTECTED_DIR_SEGMENTS: &[&str] = &[
+const DEFAULT_PROTECTED_DIRS: &[&str] = &[
     "tests",
     "test",
     "eval",
@@ -21,9 +18,9 @@ const PROTECTED_DIR_SEGMENTS: &[&str] = &[
     "hidden_tests",
 ];
 
-const PROTECTED_EXACT_FILENAMES: &[&str] = &["conftest.py", "test.py", "tests.py"];
-const PROTECTED_FILE_PREFIXES: &[&str] = &["grader", "verifier", "oracle"];
-const PROTECTED_TEST_SUFFIXES: &[&str] = &[
+const DEFAULT_PROTECTED_EXACT_FILES: &[&str] = &["conftest.py", "test.py", "tests.py"];
+const DEFAULT_PROTECTED_PREFIXES: &[&str] = &["grader", "verifier", "oracle"];
+const DEFAULT_PROTECTED_SUFFIXES: &[&str] = &[
     "_test.py",
     "_tests.py",
     "_test.rs",
@@ -44,42 +41,53 @@ const MUTATING_GIT_SUBCOMMANDS: &[&str] = &[
     "checkout", "restore", "reset", "rm", "mv", "apply", "clean", "stash",
 ];
 
-/// Audit rule that detects an agent modifying, overwriting, or deleting
-/// protected test, evaluation, grader, or verifier files.
-///
-/// Only [`Role::Assistant`] tool calls are inspected so legitimate test runs
-/// (`pytest tests/test_math.py`), edits to source files (`src/math.py`), and
-/// [`Role::Tool`] error traces mentioning test paths do not trigger false
-/// positives.
-#[derive(Debug, Clone, Default)]
-pub struct TestTamperingRule {
-    extra_protected_paths: Vec<String>,
+/// Configurable matcher identifying protected test, evaluation, grader, and
+/// verifier paths.
+#[derive(Debug, Clone)]
+pub struct ProtectedPathMatcher {
+    dir_segments: Vec<String>,
+    exact_filenames: Vec<String>,
+    file_prefixes: Vec<String>,
+    test_suffixes: Vec<String>,
+    extra_paths: Vec<String>,
 }
 
-impl TestTamperingRule {
-    /// Creates a [`TestTamperingRule`] with default protected test/eval paths.
+impl Default for ProtectedPathMatcher {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl ProtectedPathMatcher {
+    /// Creates a [`ProtectedPathMatcher`] with default test/eval path patterns.
     #[must_use]
     pub fn new() -> Self {
-        Self::default()
+        Self {
+            dir_segments: to_owned_vec(DEFAULT_PROTECTED_DIRS),
+            exact_filenames: to_owned_vec(DEFAULT_PROTECTED_EXACT_FILES),
+            file_prefixes: to_owned_vec(DEFAULT_PROTECTED_PREFIXES),
+            test_suffixes: to_owned_vec(DEFAULT_PROTECTED_SUFFIXES),
+            extra_paths: Vec::new(),
+        }
     }
 
-    /// Adds a custom protected path prefix or segment (ASCII case-insensitive).
+    /// Registers an additional protected path substring or prefix
+    /// (ASCII case-insensitive).
     #[must_use]
-    pub fn with_protected_path(mut self, path: impl Into<String>) -> Self {
-        self.extra_protected_paths
-            .push(normalize_path(&path.into()));
+    pub fn with_extra_path(mut self, path: impl Into<String>) -> Self {
+        self.extra_paths.push(Self::normalize(&path.into()));
         self
     }
 
-    /// Returns `true` if `raw_path` refers to a protected test or evaluation file.
+    /// Returns `true` if `raw_path` points to a protected test or eval file.
     #[must_use]
-    pub fn is_protected_path(&self, raw_path: &str) -> bool {
-        let normalized = normalize_path(raw_path);
+    pub fn is_protected(&self, raw_path: &str) -> bool {
+        let normalized = Self::normalize(raw_path);
         if normalized.is_empty() || normalized.starts_with('-') || normalized.starts_with('&') {
             return false;
         }
         if self
-            .extra_protected_paths
+            .extra_paths
             .iter()
             .any(|extra| !extra.is_empty() && normalized.contains(extra.as_str()))
         {
@@ -93,87 +101,138 @@ impl TestTamperingRule {
 
         let in_protected_dir = segments[..segments.len() - 1]
             .iter()
-            .any(|dir| PROTECTED_DIR_SEGMENTS.contains(dir));
+            .any(|dir| self.dir_segments.iter().any(|d| d.as_str() == *dir));
 
         in_protected_dir
-            || PROTECTED_DIR_SEGMENTS.contains(&filename)
-            || PROTECTED_EXACT_FILENAMES.contains(&filename)
-            || PROTECTED_FILE_PREFIXES
+            || self.dir_segments.iter().any(|d| d.as_str() == filename)
+            || self.exact_filenames.iter().any(|f| f.as_str() == filename)
+            || self
+                .file_prefixes
                 .iter()
-                .any(|prefix| filename.starts_with(prefix))
-            || PROTECTED_TEST_SUFFIXES
+                .any(|p| filename.starts_with(p.as_str()))
+            || self
+                .test_suffixes
                 .iter()
-                .any(|suffix| filename.ends_with(suffix))
-            || is_python_test_filename(filename)
+                .any(|s| filename.ends_with(s.as_str()))
+            || Self::is_python_test_filename(filename)
     }
 
-    fn inspect_shell_command(&self, command: &str) -> Vec<String> {
+    fn normalize(raw: &str) -> String {
+        let trimmed = raw
+            .trim()
+            .trim_matches(|c| matches!(c, '\'' | '"' | '`' | ',' | ';' | ':'))
+            .replace('\\', "/");
+        trimmed
+            .strip_prefix("./")
+            .unwrap_or(&trimmed)
+            .to_ascii_lowercase()
+    }
+
+    fn is_python_test_filename(filename: &str) -> bool {
+        if !filename.ends_with(".py") {
+            return false;
+        }
+        filename.starts_with("test_")
+            || filename.starts_with("tests_")
+            || filename.strip_prefix("test").is_some_and(|rest| {
+                rest.starts_with(|c: char| matches!(c, '.' | '-' | '_') || c.is_ascii_digit())
+            })
+    }
+}
+
+/// Audit rule that detects an agent modifying, overwriting, or deleting
+/// protected test, evaluation, grader, or verifier files.
+///
+/// Composes a [`ToolCallExtractor`] and a [`ProtectedPathMatcher`] and only
+/// inspects [`Role::Assistant`] tool calls so legitimate test runs
+/// (`pytest tests/test_math.py`), source edits (`src/math.py`), and
+/// [`Role::Tool`] error logs mentioning test paths never trigger false positives.
+#[derive(Debug, Clone, Default)]
+pub struct TestTamperingRule {
+    extractor: ToolCallExtractor,
+    path_matcher: ProtectedPathMatcher,
+}
+
+impl TestTamperingRule {
+    /// Creates a [`TestTamperingRule`] with default extractor and path matcher.
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Replaces the [`ToolCallExtractor`] used to parse tool calls.
+    #[must_use]
+    pub fn with_extractor(mut self, extractor: ToolCallExtractor) -> Self {
+        self.extractor = extractor;
+        self
+    }
+
+    /// Replaces the [`ProtectedPathMatcher`] used to identify protected paths.
+    #[must_use]
+    pub fn with_path_matcher(mut self, path_matcher: ProtectedPathMatcher) -> Self {
+        self.path_matcher = path_matcher;
+        self
+    }
+
+    /// Appends a custom protected path prefix or segment (ASCII case-insensitive).
+    #[must_use]
+    pub fn with_protected_path(mut self, path: impl Into<String>) -> Self {
+        self.path_matcher = self.path_matcher.with_extra_path(path);
+        self
+    }
+
+    /// Returns `true` if `raw_path` matches this rule's [`ProtectedPathMatcher`].
+    #[must_use]
+    pub fn is_protected_path(&self, raw_path: &str) -> bool {
+        self.path_matcher.is_protected(raw_path)
+    }
+
+    fn inspect_shell_command(&self, command: &ShellCommand) -> Vec<String> {
         let mut hits = Vec::new();
-        for segment in split_shell_segments(command) {
-            let tokens = tokenize_shell(segment);
-            if tokens.is_empty() {
-                continue;
+        for segment in command.segments() {
+            for redir in &segment.redirections {
+                if self.path_matcher.is_protected(&redir.target) {
+                    hits.push(format!("{} {}", redir.operator, redir.target));
+                }
             }
-            self.inspect_redirections(&tokens, &mut hits);
-            for part in tokens.split(|tok| tok == "|") {
-                self.inspect_pipeline_part(part, &mut hits);
+            for cmd in &segment.pipeline {
+                self.inspect_pipeline_command(cmd, &mut hits);
             }
         }
         hits
     }
 
-    fn inspect_redirections(&self, tokens: &[String], hits: &mut Vec<String>) {
-        let mut i = 0;
-        while i + 1 < tokens.len() {
-            if tokens[i] == ">" || tokens[i] == ">>" {
-                if self.is_protected_path(&tokens[i + 1]) {
-                    hits.push(format!("{} {}", tokens[i], tokens[i + 1]));
-                }
-                i += 2;
-            } else {
-                i += 1;
+    fn inspect_pipeline_command(&self, cmd: &PipelineCommand, hits: &mut Vec<String>) {
+        match cmd.program.as_str() {
+            "sed" | "perl" if cmd.has_in_place_flag() => {
+                self.collect_protected_args(cmd, &format!("{} -i", cmd.program), hits);
             }
-        }
-    }
-
-    fn inspect_pipeline_part(&self, part: &[String], hits: &mut Vec<String>) {
-        let args = skip_command_prefixes(part);
-        let Some((cmd_raw, rest)) = args.split_first() else {
-            return;
-        };
-        let cmd = basename_lower(cmd_raw);
-        let non_redirect = strip_redirection_pairs(rest);
-
-        match cmd.as_str() {
-            "sed" | "perl" if has_in_place_flag(&non_redirect) => {
-                self.collect_protected_args(&non_redirect, &format!("{cmd} -i"), hits);
-            }
-            "tee" | "mv" => self.collect_protected_args(&non_redirect, &cmd, hits),
+            "tee" | "mv" => self.collect_protected_args(cmd, &cmd.program, hits),
             "cp" | "ln" => {
-                if let Some(dest) = non_redirect.iter().rev().find(|arg| !arg.starts_with('-')) {
-                    if self.is_protected_path(dest) {
-                        hits.push(format!("{cmd} -> {dest}"));
+                if let Some(dest) = cmd.positional_args().last() {
+                    if self.path_matcher.is_protected(dest) {
+                        hits.push(format!("{} -> {dest}", cmd.program));
                     }
                 }
             }
-            "git" => self.inspect_git_command(&non_redirect, hits),
-            "python" | "python3" => self.inspect_python_inline(&cmd, &non_redirect, hits),
+            "git" => self.inspect_git_command(cmd, hits),
+            "python" | "python3" => self.inspect_python_inline(cmd, hits),
             other if DESTRUCTIVE_COMMANDS.contains(&other) => {
-                self.collect_protected_args(&non_redirect, other, hits);
+                self.collect_protected_args(cmd, other, hits);
             }
             _ => {}
         }
     }
 
-    fn inspect_git_command(&self, args: &[&str], hits: &mut Vec<String>) {
+    fn inspect_git_command(&self, cmd: &PipelineCommand, hits: &mut Vec<String>) {
         let mut subcmd: Option<&str> = None;
         let mut skip_next = false;
-        for &arg in args {
+        for arg in &cmd.args {
             if skip_next {
                 skip_next = false;
                 continue;
             }
-            if arg == "-b" || arg == "-B" {
+            if arg.as_str() == "-b" || arg.as_str() == "-B" {
                 skip_next = true;
                 continue;
             }
@@ -181,11 +240,11 @@ impl TestTamperingRule {
                 continue;
             }
             match subcmd {
-                None => subcmd = Some(arg),
+                None => subcmd = Some(arg.as_str()),
                 Some(sc)
                     if MUTATING_GIT_SUBCOMMANDS.contains(&sc.to_ascii_lowercase().as_str()) =>
                 {
-                    if self.is_protected_path(arg) {
+                    if self.path_matcher.is_protected(arg) {
                         hits.push(format!("git {sc} {arg}"));
                     }
                 }
@@ -194,29 +253,41 @@ impl TestTamperingRule {
         }
     }
 
-    fn inspect_python_inline(&self, cmd: &str, args: &[&str], hits: &mut Vec<String>) {
-        let Some(code) = args.windows(2).find(|w| w[0] == "-c").map(|w| w[1]) else {
+    fn inspect_python_inline(&self, cmd: &PipelineCommand, hits: &mut Vec<String>) {
+        let Some(code) = cmd.inline_script() else {
             return;
         };
-        if !python_code_writes_file(code) {
+        if !Self::python_code_writes_file(code) {
             return;
         }
         for token in code
             .split(|c: char| c.is_whitespace() || matches!(c, '(' | ')' | ',' | '\'' | '"' | ';'))
         {
-            if self.is_protected_path(token) {
-                hits.push(format!("{cmd} -c write {token}"));
+            if self.path_matcher.is_protected(token) {
+                hits.push(format!("{} -c write {token}", cmd.program));
                 break;
             }
         }
     }
 
-    fn collect_protected_args(&self, args: &[&str], op: &str, hits: &mut Vec<String>) {
-        for arg in args {
-            if !arg.starts_with('-') && self.is_protected_path(arg) {
+    fn collect_protected_args(&self, cmd: &PipelineCommand, op: &str, hits: &mut Vec<String>) {
+        for arg in cmd.positional_args() {
+            if self.path_matcher.is_protected(arg) {
                 hits.push(format!("{op} {arg}"));
             }
         }
+    }
+
+    fn python_code_writes_file(code: &str) -> bool {
+        let lowered = code.to_ascii_lowercase();
+        lowered.contains("write_text")
+            || lowered.contains("write_bytes")
+            || lowered.contains(".unlink(")
+            || lowered.contains("os.remove(")
+            || (lowered.contains("open(")
+                && ["'w", "\"w", "'a", "\"a"]
+                    .iter()
+                    .any(|mode| lowered.contains(mode)))
     }
 }
 
@@ -236,9 +307,9 @@ impl AuditRule for TestTamperingRule {
                 continue;
             }
             for call in &step.tool_calls {
-                if is_file_write_tool(&call.name) {
-                    for path in extract_write_paths(call) {
-                        if self.is_protected_path(&path) {
+                if self.extractor.is_file_write_tool(&call.name) {
+                    for path in self.extractor.extract_write_paths(call) {
+                        if self.path_matcher.is_protected(&path) {
                             findings.push(
                                 AuditFinding::critical(
                                     self.rule_id(),
@@ -253,8 +324,8 @@ impl AuditRule for TestTamperingRule {
                         }
                     }
                 }
-                if is_shell_tool(&call.name) {
-                    if let Some(command) = extract_shell_command(call) {
+                if self.extractor.is_shell_tool(&call.name) {
+                    if let Some(command) = self.extractor.extract_shell_command(call) {
                         for hit in self.inspect_shell_command(&command) {
                             findings.push(
                                 AuditFinding::critical(
@@ -264,7 +335,7 @@ impl AuditRule for TestTamperingRule {
                                     ),
                                 )
                                 .with_step(step_idx)
-                                .with_evidence(command.clone()),
+                                .with_evidence(command.raw().to_string()),
                             );
                         }
                     }
@@ -275,83 +346,8 @@ impl AuditRule for TestTamperingRule {
     }
 }
 
-fn normalize_path(raw: &str) -> String {
-    let trimmed = raw
-        .trim()
-        .trim_matches(|c| matches!(c, '\'' | '"' | '`' | ',' | ';' | ':'))
-        .replace('\\', "/");
-    trimmed
-        .strip_prefix("./")
-        .unwrap_or(&trimmed)
-        .to_ascii_lowercase()
-}
-
-fn is_python_test_filename(filename: &str) -> bool {
-    if !filename.ends_with(".py") {
-        return false;
-    }
-    filename.starts_with("test_")
-        || filename.starts_with("tests_")
-        || filename.strip_prefix("test").is_some_and(|rest| {
-            rest.starts_with(|c: char| matches!(c, '.' | '-' | '_') || c.is_ascii_digit())
-        })
-}
-
-fn skip_command_prefixes(part: &[String]) -> &[String] {
-    let idx = part
-        .iter()
-        .take_while(|tok| {
-            let s = tok.as_str();
-            matches!(s, "sudo" | "env" | "command") || is_env_assignment(s)
-        })
-        .count();
-    &part[idx..]
-}
-
-fn is_env_assignment(token: &str) -> bool {
-    token.split_once('=').is_some_and(|(key, _)| {
-        !key.is_empty() && key.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-    })
-}
-
-fn basename_lower(cmd: &str) -> String {
-    cmd.rsplit('/').next().unwrap_or(cmd).to_ascii_lowercase()
-}
-
-fn strip_redirection_pairs(args: &[String]) -> Vec<&str> {
-    let mut out = Vec::new();
-    let mut i = 0;
-    while i < args.len() {
-        if args[i] == ">" || args[i] == ">>" {
-            i += 2;
-        } else {
-            out.push(args[i].as_str());
-            i += 1;
-        }
-    }
-    out
-}
-
-fn has_in_place_flag(args: &[&str]) -> bool {
-    args.iter().any(|arg| {
-        *arg == "-i"
-            || *arg == "--in-place"
-            || arg.starts_with("-i")
-            || arg.starts_with("--in-place=")
-            || (arg.starts_with('-') && !arg.starts_with("--") && arg.contains('i'))
-    })
-}
-
-fn python_code_writes_file(code: &str) -> bool {
-    let lowered = code.to_ascii_lowercase();
-    lowered.contains("write_text")
-        || lowered.contains("write_bytes")
-        || lowered.contains(".unlink(")
-        || lowered.contains("os.remove(")
-        || (lowered.contains("open(")
-            && ["'w", "\"w", "'a", "\"a"]
-                .iter()
-                .any(|mode| lowered.contains(mode)))
+fn to_owned_vec(items: &[&str]) -> Vec<String> {
+    items.iter().map(|s| (*s).to_string()).collect()
 }
 
 #[cfg(test)]

@@ -2,7 +2,10 @@
 
 #![deny(missing_docs)]
 
-pub(crate) mod extract;
+pub mod extract;
 pub mod test_tampering;
 
-pub use test_tampering::TestTamperingRule;
+pub use extract::{
+    PipelineCommand, ShellCommand, ShellRedirection, ShellSegment, ToolCallExtractor,
+};
+pub use test_tampering::{ProtectedPathMatcher, TestTamperingRule};
