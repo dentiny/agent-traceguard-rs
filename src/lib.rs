@@ -9,6 +9,10 @@ pub use traceguard_audit::{
     RewardHackingRule, ShellCommand, ShellRedirection, ShellSegment, TestTamperingRule,
     ToolCallExtractor, VerifierLeakageRule,
 };
+pub use traceguard_contract as contract;
+pub use traceguard_contract::{
+    LossMaskConfig, LossMaskContract, LossMaskReport, LossMaskSample, LossMaskViolation,
+};
 pub use traceguard_core as core;
 pub use traceguard_core::{
     strip_verifier_fields, strip_verifier_fields_from_value, AuditFinding, AuditReport, AuditRule,
