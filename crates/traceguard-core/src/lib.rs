@@ -10,7 +10,7 @@ pub mod trajectory;
 pub mod verifier;
 
 pub use error::{Result, TraceError};
-pub use report::{AuditFinding, AuditReport, Finding, Severity};
+pub use report::{AuditFinding, AuditReport, Finding, RuleId, Severity};
 pub use traits::{AuditRule, TrajectoryTransform};
 pub use trajectory::{Role, Step, ToolCall, Trajectory, TrajectoryMetrics};
 pub use verifier::{
