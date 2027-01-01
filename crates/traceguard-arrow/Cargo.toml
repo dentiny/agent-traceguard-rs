@@ -18,3 +18,9 @@ traceguard-audit.workspace = true
 traceguard-contract.workspace = true
 traceguard-core.workspace = true
 traceguard-denoise.workspace = true
+
+[dev-dependencies]
+futures = "0.3"
+lance = { version = "15.0.0", default-features = false }
+tokio = { version = "1", features = ["macros", "rt-multi-thread"] }
+traceguard-adapter.workspace = true

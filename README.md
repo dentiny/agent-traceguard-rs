@@ -43,33 +43,33 @@ Unlike static web documents, raw agent rollouts collected from sandboxes contain
 
 ## Architecture & Workspace Crates
 
+`traceguard` exposes **two parallel execution interfaces** over the same core rules, depending on how your training pipeline stores data:
+
+- **Row / JSONL interface (`traceguard::TraceGuardPipeline`)**: takes ATIF / OpenAI / Anthropic JSONL → `Trajectory` IR → outputs sanitized `Trajectory` + monotonic `AuditReport`.
+- **Columnar Arrow interface (`traceguard-arrow::RecordBatchAuditor`)**: is a **`RecordBatch -> RecordBatch` operator** (both input and output are Apache Arrow v59) — it borrows input columns zero-copy, preserves every original column via `Arc::clone`, and appends verdict / metrics / cleaned columns directly for Lance, DataFusion, Polars, or Ray Data.
+
 ```text
-External Rollouts (ATIF / OpenAI / Anthropic JSONL)
-        │
-        ▼
-┌──────────────────────┐
-│  traceguard-adapter  │  Feature-gated format normalizers (atif [default], openai, anthropic)
-└──────────┬───────────┘
-           ▼
-┌──────────────────────┐
-│   traceguard-core    │  Universal Trajectory IR, RuleId, monotonic AuditReport, VerifierStripper
-└──────────┬───────────┘
-           ├──▶ ┌──────────────────────┐
-           │    │   traceguard-audit   │  Anti-gaming rules + Rayon AuditEngine
-           │    └──────────────────────┘
-           ├──▶ ┌──────────────────────┐
-           │    │  traceguard-denoise  │  Loops, tool contracts, log bloat, control tokens, secrets
-           │    └──────────────────────┘
-           └──▶ ┌──────────────────────┐
-                │ traceguard-contract  │  Zero-copy LossMaskContract & SupervisedNoiseDetector
-                └──────────────────────┘
-                           │
-           ┌───────────────┴────────────────┐
-           ▼                                ▼
-┌──────────────────────┐         ┌──────────────────────┐
-│     traceguard       │         │   traceguard-arrow   │  Zero-copy Arrow v59 RecordBatch
-│  TraceGuardPipeline  │         │  (zero Parquet deps) │  operators (Arc::clone original cols)
-└──────────────────────┘         └──────────────────────┘
+  JSONL / Rust Objects                         Columnar Arrow (Lance / DataFusion / Polars)
+  ────────────────────                         ────────────────────────────────────────────
+  ATIF / OpenAI / Anthropic JSON               Input RecordBatch
+         │                                     (trajectory_json | role_mask & loss_mask)
+         ▼                                                    │
+  ┌──────────────────────┐                                    │ zero-copy borrow
+  │  traceguard-adapter  │ (atif [default], openai, anthropic)│
+  └──────────┬───────────┘                                    ▼
+             ▼                                     ┌──────────────────────┐
+  ┌──────────────────────┐                         │   traceguard-arrow   │ (Arrow v59,
+  │   traceguard-core    │◀────────────────────────│  RecordBatchAuditor  │  no Parquet)
+  └──────────┬───────────┘                         └──────────┬───────────┘
+             │                                                │
+             ├──▶ traceguard-audit    (anti-gaming rules)     │ Arc::clone original cols
+             ├──▶ traceguard-denoise  (loops, bloat, safety)  │ + append verdict cols
+             ├──▶ traceguard-contract (loss_mask & noise)     ▼
+             ▼                                     Output RecordBatch ──▶ Lance / SQL filter
+  ┌──────────────────────┐
+  │     traceguard       │
+  │  TraceGuardPipeline  │ ──▶ Sanitized Trajectory + AuditReport
+  └──────────────────────┘
 ```
 
 ### Crate Overview
@@ -110,7 +110,19 @@ cargo run --example atif_pipeline
 cargo run --example atif_pipeline -- /path/to/trajectory.json
 ```
 
-### 2. End-to-End Pipeline in Rust (`AtifAdapter` → `TraceGuardPipeline`)
+### 2. Run the Local Lance Dataset + Zero-Copy Arrow Example
+
+`traceguard-arrow` includes a runnable example that opens a real local [Lance](https://github.com/lancedb/lance) dataset (`lance = "15.0.0"`, dev-dependency only — `traceguard-arrow` itself has zero Lance/Parquet dependencies), streams Arrow v59 `RecordBatch`es, runs both `TrajectoryBatchAuditor` and `LossMaskBatchAuditor` zero-copy (`Arc::ptr_eq` verified), and writes the enriched batches to a local output `.lance` dataset:
+
+```bash
+# Auto-materialize examples/data/atif_rollouts.jsonl into a local .lance dataset and audit it:
+cargo run -p traceguard-arrow --example lance_audit
+
+# Or audit any existing local .lance dataset directly:
+cargo run -p traceguard-arrow --example lance_audit -- /path/to/rollouts.lance
+```
+
+### 3. End-to-End Pipeline in Rust (`AtifAdapter` → `TraceGuardPipeline`)
 
 ```rust
 use traceguard::{Result, TraceGuardPipeline};
@@ -148,7 +160,7 @@ traceguard-adapter = "0.1"
 # traceguard-adapter = { version = "0.1", features = ["all"] }
 ```
 
-### 3. Zero-Copy Token-Level `LossMaskContract` Validation
+### 4. Zero-Copy Token-Level `LossMaskContract` Validation
 
 ```rust
 use traceguard::{LossMaskContract, Role};
@@ -175,7 +187,7 @@ fn check_tokenized_sample() {
 }
 ```
 
-### 4. Zero-Copy Apache Arrow v59 `RecordBatch` Auditing
+### 5. Zero-Copy Apache Arrow v59 `RecordBatch` Auditing
 
 ```rust
 use std::sync::Arc;
@@ -206,7 +218,7 @@ fn audit_arrow_batches(
 }
 ```
 
-### 5. Composing Individual Rules or Sanitizers
+### 6. Composing Individual Rules or Sanitizers
 
 Every audit rule and denoise sanitizer lives in its own module with its own serializable config struct, so you can run just the checks you want:
 
