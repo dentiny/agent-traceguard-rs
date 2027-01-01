@@ -1,0 +1,14 @@
+[package]
+name = "traceguard-audit"
+description = "Anti-gaming and reward-hacking audit rules for agent rollout trajectories."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["agent", "trajectory", "audit", "anti-gaming", "llm"]
+categories = ["development-tools", "text-processing"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+traceguard-core.workspace = true
