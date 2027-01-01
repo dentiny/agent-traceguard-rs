@@ -478,6 +478,7 @@ dependencies = [
  "tempfile",
  "thiserror",
  "traceguard-audit",
+ "traceguard-contract",
  "traceguard-core",
  "traceguard-denoise",
 ]
@@ -491,6 +492,15 @@ dependencies = [
  "regex",
  "serde",
  "serde_json",
+ "traceguard-core",
+]
+
+[[package]]
+name = "traceguard-contract"
+version = "0.1.0"
+dependencies = [
+ "rayon",
+ "serde",
  "traceguard-core",
 ]
 

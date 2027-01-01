@@ -4,6 +4,7 @@ members = [
     "crates/traceguard-core",
     "crates/traceguard-audit",
     "crates/traceguard-denoise",
+    "crates/traceguard-contract",
 ]
 resolver = "2"
 
@@ -25,6 +26,7 @@ tempfile = "3"
 thiserror = "2"
 
 traceguard-audit = { version = "0.1.0", path = "crates/traceguard-audit" }
+traceguard-contract = { version = "0.1.0", path = "crates/traceguard-contract" }
 traceguard-core = { version = "0.1.0", path = "crates/traceguard-core" }
 traceguard-denoise = { version = "0.1.0", path = "crates/traceguard-denoise" }
 
@@ -56,6 +58,7 @@ serde_json.workspace = true
 sha2.workspace = true
 thiserror.workspace = true
 traceguard-audit.workspace = true
+traceguard-contract.workspace = true
 traceguard-core.workspace = true
 traceguard-denoise.workspace = true
 
