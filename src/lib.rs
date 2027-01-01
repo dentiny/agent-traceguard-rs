@@ -3,9 +3,10 @@
 
 pub use traceguard_audit as audit;
 pub use traceguard_audit::{
-    OracleSnoopingRule, OracleTargetMatcher, PipelineCommand, ProtectedPathMatcher,
-    RewardHackMatcher, RewardHackPattern, RewardHackingRule, ShellCommand, ShellRedirection,
-    ShellSegment, TestTamperingRule, ToolCallExtractor,
+    LeakageSignature, LeakageSignatureCatalog, OracleSnoopingRule, OracleTargetMatcher,
+    PipelineCommand, ProtectedPathMatcher, RewardHackMatcher, RewardHackPattern, RewardHackingRule,
+    ShellCommand, ShellRedirection, ShellSegment, TestTamperingRule, ToolCallExtractor,
+    VerifierLeakageRule,
 };
 pub use traceguard_core as core;
 pub use traceguard_core::{
