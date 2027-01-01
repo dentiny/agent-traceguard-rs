@@ -1,5 +1,6 @@
 //! Anti-gaming and reward-hacking audit rules for agent trajectories.
 
+#![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
 pub mod custom_pattern;

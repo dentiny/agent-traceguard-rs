@@ -222,11 +222,9 @@ impl LoopDetector {
     }
 
     fn make_finding(&self, message: String, step_idx: usize, evidence: String) -> AuditFinding {
-        let finding = match self.config.severity {
-            Severity::Critical => AuditFinding::critical(self.rule_id(), message),
-            Severity::Warning => AuditFinding::warning(self.rule_id(), message),
-        };
-        finding.with_step(step_idx).with_evidence(evidence)
+        AuditFinding::new(self.rule_id(), self.config.severity, message)
+            .with_step(step_idx)
+            .with_evidence(evidence)
     }
 
     fn detect_exact_repeats(&self, actions: &[(usize, String)], findings: &mut Vec<AuditFinding>) {
@@ -319,17 +317,13 @@ impl LoopDetector {
                     if streak_sig.as_deref() == Some(sig.as_str()) {
                         streak_len += 1;
                     } else {
-                        if reported {
-                            if let Some(prev) = streak_sig.take() {
-                                findings.push(self.make_finding(
-                                    format!(
-                                        "detected repeated normalized tool error ({streak_len} consecutive failures)"
-                                    ),
-                                    trigger_step,
-                                    prev,
-                                ));
-                            }
-                        }
+                        self.flush_error_streak(
+                            &mut streak_sig,
+                            streak_len,
+                            trigger_step,
+                            reported,
+                            findings,
+                        );
                         streak_sig = Some(sig);
                         streak_len = 1;
                         reported = false;
@@ -340,17 +334,13 @@ impl LoopDetector {
                     }
                 }
                 None => {
-                    if reported {
-                        if let Some(prev) = streak_sig.take() {
-                            findings.push(self.make_finding(
-                                format!(
-                                    "detected repeated normalized tool error ({streak_len} consecutive failures)"
-                                ),
-                                trigger_step,
-                                prev,
-                            ));
-                        }
-                    }
+                    self.flush_error_streak(
+                        &mut streak_sig,
+                        streak_len,
+                        trigger_step,
+                        reported,
+                        findings,
+                    );
                     streak_sig = None;
                     streak_len = 0;
                     reported = false;
@@ -358,8 +348,25 @@ impl LoopDetector {
             }
         }
 
+        self.flush_error_streak(
+            &mut streak_sig,
+            streak_len,
+            trigger_step,
+            reported,
+            findings,
+        );
+    }
+
+    fn flush_error_streak(
+        &self,
+        streak_sig: &mut Option<String>,
+        streak_len: usize,
+        trigger_step: usize,
+        reported: bool,
+        findings: &mut Vec<AuditFinding>,
+    ) {
         if reported {
-            if let Some(prev) = streak_sig {
+            if let Some(prev) = streak_sig.take() {
                 findings.push(self.make_finding(
                     format!(
                         "detected repeated normalized tool error ({streak_len} consecutive failures)"

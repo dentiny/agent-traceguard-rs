@@ -1,6 +1,7 @@
 //! Non-destructive audit findings and monotonic audit reports.
 
 use std::borrow::Borrow;
+use std::collections::BTreeMap;
 use std::fmt;
 
 use serde::{Deserialize, Serialize};
@@ -100,28 +101,28 @@ pub struct AuditFinding {
 pub type Finding = AuditFinding;
 
 impl AuditFinding {
-    /// Creates a [`Severity::Critical`] finding.
+    /// Creates an [`AuditFinding`] with explicit [`Severity`].
     #[must_use]
-    pub fn critical(rule_id: impl Into<RuleId>, message: impl Into<String>) -> Self {
+    pub fn new(rule_id: impl Into<RuleId>, severity: Severity, message: impl Into<String>) -> Self {
         Self {
             rule_id: rule_id.into(),
-            severity: Severity::Critical,
+            severity,
             step_index: None,
             message: message.into(),
             evidence: None,
         }
     }
 
+    /// Creates a [`Severity::Critical`] finding.
+    #[must_use]
+    pub fn critical(rule_id: impl Into<RuleId>, message: impl Into<String>) -> Self {
+        Self::new(rule_id, Severity::Critical, message)
+    }
+
     /// Creates a [`Severity::Warning`] finding.
     #[must_use]
     pub fn warning(rule_id: impl Into<RuleId>, message: impl Into<String>) -> Self {
-        Self {
-            rule_id: rule_id.into(),
-            severity: Severity::Warning,
-            step_index: None,
-            message: message.into(),
-            evidence: None,
-        }
+        Self::new(rule_id, Severity::Warning, message)
     }
 
     /// Associates this finding with a specific step index.
@@ -197,6 +198,14 @@ impl AuditReport {
         self.add_findings(other.findings);
     }
 
+    /// Recomputes structural [`TrajectoryMetrics`] from `trajectory` after an
+    /// in-place transform while preserving accumulated `stripped_verifier_fields`.
+    pub fn refresh_metrics(&mut self, trajectory: &Trajectory) {
+        let stripped = self.metrics.stripped_verifier_fields;
+        self.metrics = trajectory.metrics();
+        self.metrics.stripped_verifier_fields = stripped;
+    }
+
     /// Counts recorded [`Severity::Critical`] findings.
     #[must_use]
     pub fn critical_count(&self) -> usize {
@@ -213,5 +222,69 @@ impl AuditReport {
             .iter()
             .filter(|finding| finding.severity == Severity::Warning)
             .count()
+    }
+}
+
+/// Aggregated statistics across a batch of [`AuditReport`]s.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BatchSummary {
+    /// Total number of trajectories processed.
+    pub total_trajectories: usize,
+    /// Number of trajectories with `passed == true`.
+    pub passed_trajectories: usize,
+    /// Number of trajectories with `passed == false`.
+    pub failed_trajectories: usize,
+    /// Total number of findings across all trajectories.
+    pub total_findings: usize,
+    /// Total number of [`Severity::Critical`] findings.
+    pub critical_findings: usize,
+    /// Total number of [`Severity::Warning`] findings.
+    pub warning_findings: usize,
+    /// Total verifier/grader/oracle metadata fields stripped across the batch.
+    pub total_stripped_verifier_fields: usize,
+    /// Deterministic count of findings grouped by [`RuleId`].
+    pub findings_by_rule: BTreeMap<RuleId, usize>,
+}
+
+impl BatchSummary {
+    /// Computes a [`BatchSummary`] from a slice of [`AuditReport`]s.
+    #[must_use]
+    pub fn from_reports(reports: &[AuditReport]) -> Self {
+        let mut summary = Self {
+            total_trajectories: reports.len(),
+            ..Self::default()
+        };
+
+        for report in reports {
+            if report.passed {
+                summary.passed_trajectories += 1;
+            } else {
+                summary.failed_trajectories += 1;
+            }
+            summary.total_stripped_verifier_fields += report.metrics.stripped_verifier_fields;
+            summary.total_findings += report.findings.len();
+            for finding in &report.findings {
+                match finding.severity {
+                    Severity::Critical => summary.critical_findings += 1,
+                    Severity::Warning => summary.warning_findings += 1,
+                }
+                *summary
+                    .findings_by_rule
+                    .entry(finding.rule_id.clone())
+                    .or_insert(0) += 1;
+            }
+        }
+
+        summary
+    }
+
+    /// Returns the fraction of trajectories that passed (`1.0` for an empty batch).
+    #[must_use]
+    pub fn pass_rate(&self) -> f64 {
+        if self.total_trajectories == 0 {
+            1.0
+        } else {
+            self.passed_trajectories as f64 / self.total_trajectories as f64
+        }
     }
 }

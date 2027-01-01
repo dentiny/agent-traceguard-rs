@@ -1,11 +1,9 @@
 //! Composable, Rayon-parallel trajectory denoising engine and batch summary.
 
-use std::collections::BTreeMap;
 use std::fmt;
 
 use rayon::prelude::*;
-use serde::{Deserialize, Serialize};
-use traceguard_core::{AuditReport, Result, RuleId, Severity, Trajectory, TrajectoryTransform};
+use traceguard_core::{AuditReport, BatchSummary, Result, RuleId, Trajectory, TrajectoryTransform};
 
 use crate::control_tokens::ControlTokenGuard;
 use crate::credentials::CredentialGuard;
@@ -14,65 +12,7 @@ use crate::loop_detector::LoopDetector;
 use crate::tool_contract::ToolContractValidator;
 
 /// Aggregated statistics across a batch of denoised [`AuditReport`]s.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DenoiseSummary {
-    /// Total number of denoised trajectories.
-    pub total_trajectories: usize,
-    /// Number of trajectories with `passed == true`.
-    pub passed_trajectories: usize,
-    /// Number of trajectories with `passed == false`.
-    pub failed_trajectories: usize,
-    /// Total number of findings emitted across all transforms.
-    pub total_findings: usize,
-    /// Total number of [`Severity::Critical`] findings.
-    pub critical_findings: usize,
-    /// Total number of [`Severity::Warning`] findings.
-    pub warning_findings: usize,
-    /// Deterministic count of findings grouped by [`RuleId`].
-    pub findings_by_rule: BTreeMap<RuleId, usize>,
-}
-
-impl DenoiseSummary {
-    /// Computes a [`DenoiseSummary`] from a slice of [`AuditReport`]s.
-    #[must_use]
-    pub fn from_reports(reports: &[AuditReport]) -> Self {
-        let mut summary = Self {
-            total_trajectories: reports.len(),
-            ..Self::default()
-        };
-
-        for report in reports {
-            if report.passed {
-                summary.passed_trajectories += 1;
-            } else {
-                summary.failed_trajectories += 1;
-            }
-            summary.total_findings += report.findings.len();
-            for finding in &report.findings {
-                match finding.severity {
-                    Severity::Critical => summary.critical_findings += 1,
-                    Severity::Warning => summary.warning_findings += 1,
-                }
-                *summary
-                    .findings_by_rule
-                    .entry(finding.rule_id.clone())
-                    .or_insert(0) += 1;
-            }
-        }
-
-        summary
-    }
-
-    /// Returns the fraction of trajectories that passed (`1.0` for an empty batch).
-    #[must_use]
-    pub fn pass_rate(&self) -> f64 {
-        if self.total_trajectories == 0 {
-            1.0
-        } else {
-            self.passed_trajectories as f64 / self.total_trajectories as f64
-        }
-    }
-}
+pub type DenoiseSummary = BatchSummary;
 
 /// Orchestrates an ordered chain of [`TrajectoryTransform`] sanitizers over
 /// single trajectories or Rayon-parallel trajectory batches.

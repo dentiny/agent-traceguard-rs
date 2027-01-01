@@ -129,11 +129,9 @@ impl ToolContractValidator {
     }
 
     fn make_finding(&self, message: String, step_idx: usize, evidence: String) -> AuditFinding {
-        let finding = match self.config.severity {
-            Severity::Critical => AuditFinding::critical(self.rule_id(), message),
-            Severity::Warning => AuditFinding::warning(self.rule_id(), message),
-        };
-        finding.with_step(step_idx).with_evidence(evidence)
+        AuditFinding::new(self.rule_id(), self.config.severity, message)
+            .with_step(step_idx)
+            .with_evidence(evidence)
     }
 
     fn validate_tool_call(

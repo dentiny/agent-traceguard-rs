@@ -1,5 +1,6 @@
 //! Trajectory denoising, structural validation, and safety guardrails.
 
+#![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
 pub mod control_tokens;

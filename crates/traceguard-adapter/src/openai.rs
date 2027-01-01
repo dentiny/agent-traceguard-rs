@@ -1,13 +1,12 @@
 //! Adapter normalizing OpenAI Chat Completions / fine-tuning JSONL records into
 //! [`Trajectory`] IR.
 
-use std::collections::BTreeMap;
-
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use traceguard_core::{Result, Role, Step, ToolCall, TraceError, Trajectory};
 
 use crate::adapter::TrajectoryAdapter;
+use crate::common::{extract_id, extract_metadata, extract_tool_names, serialize_arguments};
 
 /// Configuration controlling [`OpenAiAdapter`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,57 +89,31 @@ impl OpenAiAdapter {
     }
 
     fn extract_id(&self, obj: &serde_json::Map<String, Value>) -> String {
-        for key in ["id", "trajectory_id", "task_id", "sample_id"] {
-            if let Some(id) = obj
-                .get(key)
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
-                return id.to_string();
-            }
-        }
-        self.config.default_id.clone()
+        extract_id(
+            obj,
+            &["id", "trajectory_id", "task_id", "sample_id"],
+            &self.config.default_id,
+        )
     }
 
     fn extract_declared_tools(obj: &serde_json::Map<String, Value>) -> Vec<String> {
-        let Some(tools) = obj.get("tools").and_then(Value::as_array) else {
-            return Vec::new();
-        };
-        let mut declared = Vec::with_capacity(tools.len());
-        for entry in tools {
-            let name = entry
-                .as_str()
-                .or_else(|| {
-                    entry
-                        .get("function")
-                        .and_then(|f| f.get("name"))
-                        .and_then(Value::as_str)
-                })
-                .or_else(|| entry.get("name").and_then(Value::as_str));
-            if let Some(name) = name.map(str::trim).filter(|s| !s.is_empty()) {
-                declared.push(name.to_string());
-            }
-        }
-        declared
+        extract_tool_names(
+            obj.get("tools")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice),
+        )
     }
 
-    fn extract_metadata(&self, obj: &serde_json::Map<String, Value>) -> BTreeMap<String, Value> {
-        let mut metadata = BTreeMap::new();
-        if let Some(meta_obj) = obj.get("metadata").and_then(Value::as_object) {
-            for (k, v) in meta_obj {
-                metadata.insert(k.clone(), v.clone());
-            }
-        }
-        if self.config.preserve_extra_top_level_fields {
-            for (k, v) in obj {
-                if matches!(k.as_str(), "id" | "messages" | "tools" | "metadata") {
-                    continue;
-                }
-                metadata.entry(k.clone()).or_insert_with(|| v.clone());
-            }
-        }
-        metadata
+    fn extract_metadata(
+        &self,
+        obj: &serde_json::Map<String, Value>,
+    ) -> std::collections::BTreeMap<String, Value> {
+        extract_metadata(
+            obj,
+            &["metadata"],
+            &["id", "messages", "tools", "metadata"],
+            self.config.preserve_extra_top_level_fields,
+        )
     }
 
     fn parse_message(raw: &Value, index: usize) -> Result<Step> {
@@ -253,11 +226,7 @@ impl OpenAiAdapter {
             })?
             .to_string();
 
-        let arguments = match fn_obj.get("arguments") {
-            None | Some(Value::Null) => String::new(),
-            Some(Value::String(s)) => s.clone(),
-            Some(other) => serde_json::to_string(other)?,
-        };
+        let arguments = serialize_arguments(fn_obj.get("arguments"), "")?;
 
         Ok(ToolCall::new(id, name, arguments))
     }

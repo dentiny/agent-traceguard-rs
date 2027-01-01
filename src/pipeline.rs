@@ -1,15 +1,12 @@
 //! End-to-end orchestration pipeline combining verifier stripping, anti-gaming
 //! auditing, trajectory denoising, and supervised-span noise detection.
 
-use std::collections::BTreeMap;
-
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 use traceguard_audit::AuditEngine;
 use traceguard_contract::SupervisedNoiseDetector;
 use traceguard_core::{
-    AuditReport, AuditRule, Result, RuleId, Severity, Trajectory, TrajectoryTransform,
-    VerifierStripper,
+    AuditReport, AuditRule, BatchSummary, Result, Trajectory, TrajectoryTransform, VerifierStripper,
 };
 use traceguard_denoise::DenoiseEngine;
 
@@ -90,68 +87,7 @@ impl PipelineConfig {
 }
 
 /// Aggregated end-to-end statistics across a batch of pipeline [`AuditReport`]s.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct PipelineSummary {
-    /// Total number of trajectories processed.
-    pub total_trajectories: usize,
-    /// Number of trajectories with `passed == true`.
-    pub passed_trajectories: usize,
-    /// Number of trajectories with `passed == false`.
-    pub failed_trajectories: usize,
-    /// Total findings emitted across all enabled stages.
-    pub total_findings: usize,
-    /// Total [`Severity::Critical`] findings.
-    pub critical_findings: usize,
-    /// Total [`Severity::Warning`] findings.
-    pub warning_findings: usize,
-    /// Total verifier/grader/oracle metadata fields stripped across the batch.
-    pub total_stripped_verifier_fields: usize,
-    /// Deterministic count of findings grouped by [`RuleId`].
-    pub findings_by_rule: BTreeMap<RuleId, usize>,
-}
-
-impl PipelineSummary {
-    /// Computes a [`PipelineSummary`] from a slice of [`AuditReport`]s.
-    #[must_use]
-    pub fn from_reports(reports: &[AuditReport]) -> Self {
-        let mut summary = Self {
-            total_trajectories: reports.len(),
-            ..Self::default()
-        };
-
-        for report in reports {
-            if report.passed {
-                summary.passed_trajectories += 1;
-            } else {
-                summary.failed_trajectories += 1;
-            }
-            summary.total_stripped_verifier_fields += report.metrics.stripped_verifier_fields;
-            summary.total_findings += report.findings.len();
-            for finding in &report.findings {
-                match finding.severity {
-                    Severity::Critical => summary.critical_findings += 1,
-                    Severity::Warning => summary.warning_findings += 1,
-                }
-                *summary
-                    .findings_by_rule
-                    .entry(finding.rule_id.clone())
-                    .or_insert(0) += 1;
-            }
-        }
-
-        summary
-    }
-
-    /// Returns the fraction of trajectories that passed (`1.0` for an empty batch).
-    #[must_use]
-    pub fn pass_rate(&self) -> f64 {
-        if self.total_trajectories == 0 {
-            1.0
-        } else {
-            self.passed_trajectories as f64 / self.total_trajectories as f64
-        }
-    }
-}
+pub type PipelineSummary = BatchSummary;
 
 /// End-to-end trajectory guardrail pipeline orchestrating:
 ///

@@ -391,11 +391,9 @@ impl LogBloatCleaner {
             diag.ansi_sequence_count,
             diag.binary_char_ratio
         );
-        let finding = match self.config.severity {
-            Severity::Critical => AuditFinding::critical(self.rule_id(), message),
-            Severity::Warning => AuditFinding::warning(self.rule_id(), message),
-        };
-        finding.with_step(step_idx).with_evidence(evidence)
+        AuditFinding::new(self.rule_id(), self.config.severity, message)
+            .with_step(step_idx)
+            .with_evidence(evidence)
     }
 }
 
@@ -449,9 +447,7 @@ impl TrajectoryTransform for LogBloatCleaner {
             }
         }
         if mutated {
-            let stripped = report.metrics.stripped_verifier_fields;
-            report.metrics = trajectory.metrics();
-            report.metrics.stripped_verifier_fields = stripped;
+            report.refresh_metrics(trajectory);
         }
         Ok(())
     }

@@ -1,5 +1,6 @@
 //! Zero-copy token-level supervision and loss-mask contract validation.
 
+#![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
 pub mod loss_mask;

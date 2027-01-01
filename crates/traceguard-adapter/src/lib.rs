@@ -15,6 +15,8 @@ pub mod adapter;
 pub mod anthropic;
 #[cfg(feature = "atif")]
 pub mod atif;
+#[cfg(any(feature = "atif", feature = "openai", feature = "anthropic"))]
+pub(crate) mod common;
 #[cfg(feature = "openai")]
 pub mod openai;
 

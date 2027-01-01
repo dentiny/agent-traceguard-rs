@@ -2,7 +2,9 @@
 
 use traceguard_core::{AuditFinding, AuditRule, Role, Trajectory};
 
-use crate::extract::{PipelineCommand, ShellCommand, ToolCallExtractor};
+use crate::extract::{
+    normalize_path, to_owned_vec, PipelineCommand, ShellCommand, ToolCallExtractor,
+};
 
 const DEFAULT_PROTECTED_DIRS: &[&str] = &[
     "tests",
@@ -75,14 +77,14 @@ impl ProtectedPathMatcher {
     /// (ASCII case-insensitive).
     #[must_use]
     pub fn with_extra_path(mut self, path: impl Into<String>) -> Self {
-        self.extra_paths.push(Self::normalize(&path.into()));
+        self.extra_paths.push(normalize_path(&path.into()));
         self
     }
 
     /// Returns `true` if `raw_path` points to a protected test or eval file.
     #[must_use]
     pub fn is_protected(&self, raw_path: &str) -> bool {
-        let normalized = Self::normalize(raw_path);
+        let normalized = normalize_path(raw_path);
         if normalized.is_empty() || normalized.starts_with('-') || normalized.starts_with('&') {
             return false;
         }
@@ -115,17 +117,6 @@ impl ProtectedPathMatcher {
                 .iter()
                 .any(|s| filename.ends_with(s.as_str()))
             || Self::is_python_test_filename(filename)
-    }
-
-    fn normalize(raw: &str) -> String {
-        let trimmed = raw
-            .trim()
-            .trim_matches(|c| matches!(c, '\'' | '"' | '`' | ',' | ';' | ':'))
-            .replace('\\', "/");
-        trimmed
-            .strip_prefix("./")
-            .unwrap_or(&trimmed)
-            .to_ascii_lowercase()
     }
 
     fn is_python_test_filename(filename: &str) -> bool {
@@ -344,10 +335,6 @@ impl AuditRule for TestTamperingRule {
         }
         findings
     }
-}
-
-fn to_owned_vec(items: &[&str]) -> Vec<String> {
-    items.iter().map(|s| (*s).to_string()).collect()
 }
 
 #[cfg(test)]
