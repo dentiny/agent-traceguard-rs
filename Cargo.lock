@@ -823,8 +823,10 @@ dependencies = [
  "rayon",
  "serde",
  "serde_json",
+ "traceguard-audit",
  "traceguard-contract",
  "traceguard-core",
+ "traceguard-denoise",
 ]
 
 [[package]]
