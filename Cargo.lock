@@ -486,6 +486,7 @@ name = "traceguard-audit"
 version = "0.1.0"
 dependencies = [
  "aho-corasick",
+ "rayon",
  "regex",
  "serde",
  "serde_json",
