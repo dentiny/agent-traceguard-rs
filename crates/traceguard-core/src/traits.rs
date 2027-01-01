@@ -39,3 +39,31 @@ pub trait TrajectoryTransform: Send + Sync {
     /// Applies the transform in place and records any findings or metrics on `report`.
     fn apply(&self, trajectory: &mut Trajectory, report: &mut AuditReport) -> Result<()>;
 }
+
+/// Adapter wrapping any read-only [`AuditRule`] as a [`TrajectoryTransform`]
+/// so rules and sanitizers can compose in the same transform pipeline.
+#[derive(Debug, Clone)]
+pub struct RuleTransform<R>(pub R);
+
+impl<R: AuditRule> RuleTransform<R> {
+    /// Wraps `rule` as a [`TrajectoryTransform`].
+    #[must_use]
+    pub const fn new(rule: R) -> Self {
+        Self(rule)
+    }
+}
+
+impl<R: AuditRule> TrajectoryTransform for RuleTransform<R> {
+    fn transform_id(&self) -> &'static str {
+        self.0.rule_id()
+    }
+
+    fn description(&self) -> &'static str {
+        self.0.description()
+    }
+
+    fn apply(&self, trajectory: &mut Trajectory, report: &mut AuditReport) -> Result<()> {
+        report.add_findings(self.0.evaluate(trajectory));
+        Ok(())
+    }
+}

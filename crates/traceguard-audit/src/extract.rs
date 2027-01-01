@@ -585,3 +585,12 @@ pub(crate) fn normalize_path(raw: &str) -> String {
         .unwrap_or(&trimmed)
         .to_ascii_lowercase()
 }
+
+#[cfg(test)]
+pub(crate) fn bash_call(cmd: &str) -> ToolCall {
+    ToolCall::new(
+        Some("c1".to_string()),
+        "bash",
+        serde_json::json!({ "command": cmd }).to_string(),
+    )
+}

@@ -1,55 +1,14 @@
 //! Adapter normalizing Anthropic Messages API JSONL records (`system`,
 //! `thinking`, `tool_use`, and `tool_result` blocks) into [`Trajectory`] IR.
 
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use traceguard_core::{Result, Role, Step, ToolCall, TraceError, Trajectory};
 
-use crate::adapter::TrajectoryAdapter;
+use crate::adapter::{AdapterConfig, TrajectoryAdapter};
 use crate::common::{extract_id, extract_metadata, extract_tool_names, serialize_arguments};
 
 /// Configuration controlling [`AnthropicAdapter`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AnthropicAdapterConfig {
-    /// Fallback trajectory identifier when no `id` / `trajectory_id` / `task_id`
-    /// field is present (default: `"unnamed"`).
-    pub default_id: String,
-    /// Copy unknown top-level JSON keys into `Trajectory::metadata` so
-    /// downstream `VerifierStripper` can detect leaked keys fail-closed
-    /// (default: `true`).
-    pub preserve_extra_top_level_fields: bool,
-}
-
-impl Default for AnthropicAdapterConfig {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl AnthropicAdapterConfig {
-    /// Creates an [`AnthropicAdapterConfig`] with recommended defaults.
-    #[must_use]
-    pub fn new() -> Self {
-        Self {
-            default_id: "unnamed".to_string(),
-            preserve_extra_top_level_fields: true,
-        }
-    }
-
-    /// Sets the fallback trajectory identifier.
-    #[must_use]
-    pub fn with_default_id(mut self, id: impl Into<String>) -> Self {
-        self.default_id = id.into();
-        self
-    }
-
-    /// Controls whether extra top-level JSON fields are preserved in `metadata`.
-    #[must_use]
-    pub fn with_preserve_extra_top_level_fields(mut self, preserve: bool) -> Self {
-        self.preserve_extra_top_level_fields = preserve;
-        self
-    }
-}
+pub type AnthropicAdapterConfig = AdapterConfig;
 
 /// Normalizes Anthropic Messages API rollouts into [`Trajectory`] IR.
 ///
@@ -128,7 +87,7 @@ impl AnthropicAdapter {
             obj,
             &["metadata"],
             &["id", "system", "messages", "tools", "metadata"],
-            self.config.preserve_extra_top_level_fields,
+            self.config.preserve_metadata,
         )
     }
 

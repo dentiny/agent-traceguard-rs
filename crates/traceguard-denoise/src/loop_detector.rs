@@ -139,29 +139,7 @@ impl StepFingerprinter {
         }
 
         // Normalize volatile digits (timestamps, line numbers, PIDs) and collapse whitespace.
-        let mut normalized = String::with_capacity(lowered.len().min(256));
-        let mut prev_space = false;
-        let mut prev_digit = false;
-        for ch in lowered.chars().take(512) {
-            if ch.is_ascii_digit() {
-                if !prev_digit {
-                    normalized.push('#');
-                    prev_digit = true;
-                }
-                prev_space = false;
-            } else if ch.is_whitespace() {
-                if !prev_space && !normalized.is_empty() {
-                    normalized.push(' ');
-                    prev_space = true;
-                }
-                prev_digit = false;
-            } else {
-                normalized.push(ch);
-                prev_space = false;
-                prev_digit = false;
-            }
-        }
-        let result = normalized.trim().to_string();
+        let result = crate::text_norm::collapse_digits(&lowered, 512, true);
         (!result.is_empty()).then_some(result)
     }
 

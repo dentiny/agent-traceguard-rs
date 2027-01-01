@@ -379,7 +379,7 @@ impl AuditRule for ControlTokenGuard {
         self.check_trajectory_sha256(trajectory, &mut findings);
 
         for (step_idx, step) in trajectory.steps.iter().enumerate() {
-            for (field, text) in step_text_fields(step) {
+            for (field, text) in step.text_fields() {
                 let (_, hits) = self.neutralize_text(text);
                 if !hits.is_empty() {
                     findings.push(self.make_injection_finding(step_idx, field, &hits));
@@ -408,31 +408,10 @@ impl TrajectoryTransform for ControlTokenGuard {
         let mut mutated = false;
 
         for (step_idx, step) in trajectory.steps.iter_mut().enumerate() {
-            mutated |= self.scan_and_maybe_neutralize(
-                step_idx,
-                "content",
-                &mut step.content,
-                neutralize,
-                report,
-            );
-            if let Some(reasoning) = step.reasoning.as_mut() {
-                mutated |= self.scan_and_maybe_neutralize(
-                    step_idx,
-                    "reasoning",
-                    reasoning,
-                    neutralize,
-                    report,
-                );
-            }
-            for call in &mut step.tool_calls {
-                mutated |= self.scan_and_maybe_neutralize(
-                    step_idx,
-                    "tool_call.arguments",
-                    &mut call.arguments,
-                    neutralize,
-                    report,
-                );
-            }
+            step.visit_text_fields_mut(|field, text| {
+                mutated |=
+                    self.scan_and_maybe_neutralize(step_idx, field, text, neutralize, report);
+            });
         }
 
         if mutated {
@@ -440,17 +419,6 @@ impl TrajectoryTransform for ControlTokenGuard {
         }
         Ok(())
     }
-}
-
-fn step_text_fields(step: &traceguard_core::Step) -> Vec<(&'static str, &str)> {
-    let mut fields = vec![("content", step.content.as_str())];
-    if let Some(reasoning) = step.reasoning.as_deref() {
-        fields.push(("reasoning", reasoning));
-    }
-    for call in &step.tool_calls {
-        fields.push(("tool_call.arguments", call.arguments.as_str()));
-    }
-    fields
 }
 
 #[cfg(test)]

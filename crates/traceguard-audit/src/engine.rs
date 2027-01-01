@@ -138,14 +138,7 @@ mod tests {
     use traceguard_core::{Step, ToolCall};
 
     use super::*;
-
-    fn bash_call(cmd: &str) -> ToolCall {
-        ToolCall::new(
-            Some("c1".to_string()),
-            "bash",
-            serde_json::json!({ "command": cmd }).to_string(),
-        )
-    }
+    use crate::extract::bash_call;
 
     #[test]
     fn default_engine_catches_cheating_and_passes_clean_batch() {

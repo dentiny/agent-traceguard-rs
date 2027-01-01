@@ -1,56 +1,14 @@
 //! Adapter normalizing ATIF (Agent Trajectory Interchange Format, Harbor /
 //! Terminal-Bench) JSON trajectories into [`Trajectory`] IR.
 
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use traceguard_core::{Result, Role, Step, ToolCall, TraceError, Trajectory};
 
-use crate::adapter::TrajectoryAdapter;
+use crate::adapter::{AdapterConfig, TrajectoryAdapter};
 use crate::common::{extract_id, extract_metadata, extract_tool_names, serialize_arguments};
 
 /// Configuration controlling [`AtifAdapter`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AtifAdapterConfig {
-    /// Fallback trajectory identifier when `session_id` / `id` is missing
-    /// (default: `"unnamed"`).
-    pub default_id: String,
-    /// Copy top-level ATIF metadata (`schema_version`, `agent`, `final_metrics`,
-    /// `extra`, and any extra fields) into `Trajectory::metadata` so downstream
-    /// `VerifierStripper` can audit them fail-closed (default: `true`).
-    pub preserve_metadata: bool,
-}
-
-impl Default for AtifAdapterConfig {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl AtifAdapterConfig {
-    /// Creates an [`AtifAdapterConfig`] with recommended defaults.
-    #[must_use]
-    pub fn new() -> Self {
-        Self {
-            default_id: "unnamed".to_string(),
-            preserve_metadata: true,
-        }
-    }
-
-    /// Sets the fallback trajectory identifier.
-    #[must_use]
-    pub fn with_default_id(mut self, id: impl Into<String>) -> Self {
-        self.default_id = id.into();
-        self
-    }
-
-    /// Controls whether top-level ATIF metadata and extra fields are preserved
-    /// in `Trajectory::metadata`.
-    #[must_use]
-    pub fn with_preserve_metadata(mut self, preserve: bool) -> Self {
-        self.preserve_metadata = preserve;
-        self
-    }
-}
+pub type AtifAdapterConfig = AdapterConfig;
 
 /// Normalizes ATIF (Agent Trajectory Interchange Format) rollouts into
 /// [`Trajectory`] IR.

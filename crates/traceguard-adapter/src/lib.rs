@@ -20,7 +20,7 @@ pub(crate) mod common;
 #[cfg(feature = "openai")]
 pub mod openai;
 
-pub use adapter::TrajectoryAdapter;
+pub use adapter::{AdapterConfig, TrajectoryAdapter};
 #[cfg(feature = "anthropic")]
 pub use anthropic::{AnthropicAdapter, AnthropicAdapterConfig};
 #[cfg(feature = "atif")]

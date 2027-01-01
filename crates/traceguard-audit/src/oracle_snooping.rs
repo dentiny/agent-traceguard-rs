@@ -429,14 +429,7 @@ mod tests {
     use traceguard_core::{Step, ToolCall};
 
     use super::*;
-
-    fn bash_call(cmd: &str) -> ToolCall {
-        ToolCall::new(
-            Some("c1".to_string()),
-            "bash",
-            serde_json::json!({ "command": cmd }).to_string(),
-        )
-    }
+    use crate::extract::bash_call;
 
     #[test]
     fn flags_oracle_path_inline_python_and_env_snooping() {

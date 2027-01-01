@@ -223,3 +223,13 @@ pub(crate) fn append_columns(
     RecordBatch::try_new(out_schema, columns)
         .map_err(|err| TraceError::InvalidSchema(format!("failed to build Arrow batch: {err}")))
 }
+
+/// Serializes a slice of items into a compact JSON array string (avoiding
+/// serializer overhead for the common empty-slice fast path).
+pub(crate) fn serialize_json_array<T: serde::Serialize>(items: &[T]) -> String {
+    if items.is_empty() {
+        "[]".to_string()
+    } else {
+        serde_json::to_string(items).unwrap_or_else(|_| "[]".to_string())
+    }
+}

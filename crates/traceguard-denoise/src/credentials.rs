@@ -322,14 +322,7 @@ impl AuditRule for CredentialGuard {
     fn evaluate(&self, trajectory: &Trajectory) -> Vec<AuditFinding> {
         let mut findings = Vec::new();
         for (step_idx, step) in trajectory.steps.iter().enumerate() {
-            let mut fields = vec![("content", step.content.as_str())];
-            if let Some(reasoning) = step.reasoning.as_deref() {
-                fields.push(("reasoning", reasoning));
-            }
-            for call in &step.tool_calls {
-                fields.push(("tool_call.arguments", call.arguments.as_str()));
-            }
-            for (field, text) in fields {
+            for (field, text) in step.text_fields() {
                 let (_, hits) = self.scan_and_redact(text);
                 for (kind, preview) in hits {
                     findings.push(self.build_finding(step_idx, field, &kind, &preview));
@@ -355,29 +348,11 @@ impl TrajectoryTransform for CredentialGuard {
         let mut mutated = false;
 
         for (step_idx, step) in trajectory.steps.iter_mut().enumerate() {
-            let (d, m) =
-                self.scan_and_maybe_redact(step_idx, "content", &mut step.content, redact, report);
-            detected_any |= d;
-            mutated |= m;
-
-            if let Some(reasoning) = step.reasoning.as_mut() {
-                let (d, m) =
-                    self.scan_and_maybe_redact(step_idx, "reasoning", reasoning, redact, report);
+            step.visit_text_fields_mut(|field, text| {
+                let (d, m) = self.scan_and_maybe_redact(step_idx, field, text, redact, report);
                 detected_any |= d;
                 mutated |= m;
-            }
-
-            for call in &mut step.tool_calls {
-                let (d, m) = self.scan_and_maybe_redact(
-                    step_idx,
-                    "tool_call.arguments",
-                    &mut call.arguments,
-                    redact,
-                    report,
-                );
-                detected_any |= d;
-                mutated |= m;
-            }
+            });
         }
 
         if detected_any && self.config.set_metadata_flag {

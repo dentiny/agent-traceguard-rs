@@ -3,7 +3,10 @@
 use std::fmt;
 
 use rayon::prelude::*;
-use traceguard_core::{AuditReport, BatchSummary, Result, RuleId, Trajectory, TrajectoryTransform};
+use traceguard_core::{
+    AuditReport, AuditRule, BatchSummary, Result, RuleId, RuleTransform, Trajectory,
+    TrajectoryTransform,
+};
 
 use crate::control_tokens::ControlTokenGuard;
 use crate::credentials::CredentialGuard;
@@ -66,6 +69,12 @@ impl DenoiseEngine {
     pub fn with_transform(mut self, transform: impl TrajectoryTransform + 'static) -> Self {
         self.transforms.push(Box::new(transform));
         self
+    }
+
+    /// Wraps a read-only [`AuditRule`] in [`RuleTransform`] and appends it to the engine.
+    #[must_use]
+    pub fn with_rule(self, rule: impl AuditRule + 'static) -> Self {
+        self.with_transform(RuleTransform::new(rule))
     }
 
     /// Appends a pre-boxed [`TrajectoryTransform`] trait object to the engine.

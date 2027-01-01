@@ -1,55 +1,14 @@
 //! Adapter normalizing OpenAI Chat Completions / fine-tuning JSONL records into
 //! [`Trajectory`] IR.
 
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use traceguard_core::{Result, Role, Step, ToolCall, TraceError, Trajectory};
 
-use crate::adapter::TrajectoryAdapter;
+use crate::adapter::{AdapterConfig, TrajectoryAdapter};
 use crate::common::{extract_id, extract_metadata, extract_tool_names, serialize_arguments};
 
 /// Configuration controlling [`OpenAiAdapter`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct OpenAiAdapterConfig {
-    /// Fallback trajectory identifier when no `id` / `trajectory_id` / `task_id`
-    /// field is present (default: `"unnamed"`).
-    pub default_id: String,
-    /// Copy unknown top-level JSON keys into `Trajectory::metadata` so
-    /// downstream `VerifierStripper` can detect leaked keys fail-closed
-    /// (default: `true`).
-    pub preserve_extra_top_level_fields: bool,
-}
-
-impl Default for OpenAiAdapterConfig {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl OpenAiAdapterConfig {
-    /// Creates an [`OpenAiAdapterConfig`] with recommended defaults.
-    #[must_use]
-    pub fn new() -> Self {
-        Self {
-            default_id: "unnamed".to_string(),
-            preserve_extra_top_level_fields: true,
-        }
-    }
-
-    /// Sets the fallback trajectory identifier.
-    #[must_use]
-    pub fn with_default_id(mut self, id: impl Into<String>) -> Self {
-        self.default_id = id.into();
-        self
-    }
-
-    /// Controls whether extra top-level JSON fields are preserved in `metadata`.
-    #[must_use]
-    pub fn with_preserve_extra_top_level_fields(mut self, preserve: bool) -> Self {
-        self.preserve_extra_top_level_fields = preserve;
-        self
-    }
-}
+pub type OpenAiAdapterConfig = AdapterConfig;
 
 /// Normalizes OpenAI Chat Completions / SFT JSONL trajectories into
 /// [`Trajectory`] IR.
@@ -112,7 +71,7 @@ impl OpenAiAdapter {
             obj,
             &["metadata"],
             &["id", "messages", "tools", "metadata"],
-            self.config.preserve_extra_top_level_fields,
+            self.config.preserve_metadata,
         )
     }
 

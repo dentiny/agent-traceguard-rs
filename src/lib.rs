@@ -24,8 +24,8 @@ pub use traceguard_contract::{
 pub use traceguard_core as core;
 pub use traceguard_core::{
     strip_verifier_fields, strip_verifier_fields_from_value, AuditFinding, AuditReport, AuditRule,
-    BatchSummary, Finding, Result, Role, RuleId, Severity, Step, StripOutcome, ToolCall,
-    TraceError, Trajectory, TrajectoryMetrics, TrajectoryTransform, VerifierStripper,
+    BatchSummary, Finding, Result, Role, RuleId, RuleTransform, Severity, Step, StripOutcome,
+    ToolCall, TraceError, Trajectory, TrajectoryMetrics, TrajectoryTransform, VerifierStripper,
 };
 pub use traceguard_denoise as denoise;
 pub use traceguard_denoise::{

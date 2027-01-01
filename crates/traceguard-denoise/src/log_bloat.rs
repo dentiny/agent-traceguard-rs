@@ -349,7 +349,7 @@ impl LogBloatCleaner {
                 continue;
             }
             total += 1;
-            unique.insert(Self::normalize_progress_line(trimmed));
+            unique.insert(crate::text_norm::collapse_digits(trimmed, 128, false));
         }
         if total == 0 {
             (0, 0.0)
@@ -357,23 +357,6 @@ impl LogBloatCleaner {
             let ratio = 1.0 - (unique.len() as f64 / total as f64);
             (total, ratio)
         }
-    }
-
-    fn normalize_progress_line(line: &str) -> String {
-        let mut out = String::with_capacity(line.len().min(128));
-        let mut prev_digit = false;
-        for ch in line.chars().take(128) {
-            if ch.is_ascii_digit() {
-                if !prev_digit {
-                    out.push('#');
-                    prev_digit = true;
-                }
-            } else {
-                out.push(ch);
-                prev_digit = false;
-            }
-        }
-        out
     }
 
     fn build_finding(&self, step_idx: usize, diag: &BloatDiagnostics) -> AuditFinding {
