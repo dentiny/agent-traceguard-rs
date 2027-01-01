@@ -507,8 +507,10 @@ dependencies = [
 name = "traceguard-denoise"
 version = "0.1.0"
 dependencies = [
+ "aho-corasick",
  "serde",
  "serde_json",
+ "sha2",
  "traceguard-core",
 ]
 
