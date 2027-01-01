@@ -1,17 +1,19 @@
 [package]
 name = "traceguard-adapter"
-description = "External agent rollout format adapters (OpenAI, Anthropic, etc.) normalizing into traceguard-core Trajectory IR."
+description = "Feature-gated external agent rollout format adapters (ATIF default, OpenAI, Anthropic) normalizing into traceguard-core Trajectory IR."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-keywords = ["agent", "trajectory", "openai", "anthropic", "adapter"]
+keywords = ["agent", "trajectory", "atif", "openai", "anthropic"]
 categories = ["encoding", "parser-implementations"]
 
 [features]
-default = ["openai", "anthropic"]
+default = ["atif"]
+atif = []
 openai = []
 anthropic = []
+all = ["atif", "openai", "anthropic"]
 
 [dependencies]
 serde.workspace = true
