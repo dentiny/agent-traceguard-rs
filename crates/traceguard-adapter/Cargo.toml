@@ -1,0 +1,18 @@
+[package]
+name = "traceguard-adapter"
+description = "External agent rollout format adapters (OpenAI, Anthropic, etc.) normalizing into traceguard-core Trajectory IR."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+keywords = ["agent", "trajectory", "openai", "anthropic", "adapter"]
+categories = ["encoding", "parser-implementations"]
+
+[features]
+default = ["openai"]
+openai = []
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+traceguard-core.workspace = true
