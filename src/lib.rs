@@ -18,6 +18,7 @@ pub use traceguard_core::{
 pub use traceguard_denoise as denoise;
 pub use traceguard_denoise::{
     BloatAction, BloatDiagnostics, BloatKind, ControlTokenAction, ControlTokenCatalog,
-    ControlTokenConfig, ControlTokenGuard, LogBloatCleaner, LogBloatConfig, LoopDetector,
-    LoopDetectorConfig, ToolContractConfig, ToolContractValidator,
+    ControlTokenConfig, ControlTokenGuard, CredentialAction, CredentialCatalog, CredentialGuard,
+    CredentialGuardConfig, CredentialPattern, LogBloatCleaner, LogBloatConfig, LoopDetector,
+    LoopDetectorConfig, ToolContractConfig, ToolContractValidator, CREDENTIAL_FLAGGED_KEY,
 };
