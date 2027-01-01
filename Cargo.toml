@@ -32,12 +32,12 @@ traceguard-denoise = { version = "0.1.0", path = "crates/traceguard-denoise" }
 
 [package]
 name = "traceguard"
-description = "Fast agent trajectory auditing, denoising, loss-mask contract validation, and BFD sequence packing in Rust."
+description = "Fast agent trajectory auditing, denoising, and loss-mask supervision contract validation in Rust."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
-keywords = ["agent", "trajectory", "llm", "sft", "packing"]
+keywords = ["agent", "trajectory", "llm", "sft", "audit"]
 categories = ["text-processing", "science", "command-line-utilities"]
 
 [lib]

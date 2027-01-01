@@ -1,6 +1,11 @@
-//! Fast agent trajectory auditing, denoising, loss-mask contract validation,
-//! and Best-Fit Decreasing (BFD) sequence packing in Rust.
+//! Fast agent trajectory auditing, denoising, and loss-mask supervision
+//! contract validation in Rust.
 
+#![deny(missing_docs)]
+
+pub mod pipeline;
+
+pub use pipeline::{PipelineConfig, PipelineSummary, TraceGuardPipeline};
 pub use traceguard_audit as audit;
 pub use traceguard_audit::{
     AuditEngine, AuditSummary, CustomPatternConfig, CustomPatternRule, CustomRuleSpec,
