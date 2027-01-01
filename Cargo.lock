@@ -815,6 +815,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "traceguard-adapter"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+ "traceguard-core",
+]
+
+[[package]]
 name = "traceguard-arrow"
 version = "0.1.0"
 dependencies = [

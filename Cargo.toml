@@ -2,6 +2,7 @@
 members = [
     ".",
     "crates/traceguard-core",
+    "crates/traceguard-adapter",
     "crates/traceguard-audit",
     "crates/traceguard-denoise",
     "crates/traceguard-contract",
@@ -28,6 +29,7 @@ sha2 = "0.10"
 tempfile = "3"
 thiserror = "2"
 
+traceguard-adapter = { version = "0.1.0", path = "crates/traceguard-adapter" }
 traceguard-arrow = { version = "0.1.0", path = "crates/traceguard-arrow" }
 traceguard-audit = { version = "0.1.0", path = "crates/traceguard-audit" }
 traceguard-contract = { version = "0.1.0", path = "crates/traceguard-contract" }
