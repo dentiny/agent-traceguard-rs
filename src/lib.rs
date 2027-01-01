@@ -15,3 +15,5 @@ pub use traceguard_core::{
     Finding, Result, Role, RuleId, Severity, Step, StripOutcome, ToolCall, TraceError, Trajectory,
     TrajectoryMetrics, TrajectoryTransform, VerifierStripper,
 };
+pub use traceguard_denoise as denoise;
+pub use traceguard_denoise::{LoopDetector, LoopDetectorConfig};

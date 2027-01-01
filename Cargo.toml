@@ -3,6 +3,7 @@ members = [
     ".",
     "crates/traceguard-core",
     "crates/traceguard-audit",
+    "crates/traceguard-denoise",
 ]
 resolver = "2"
 
@@ -25,6 +26,7 @@ thiserror = "2"
 
 traceguard-audit = { version = "0.1.0", path = "crates/traceguard-audit" }
 traceguard-core = { version = "0.1.0", path = "crates/traceguard-core" }
+traceguard-denoise = { version = "0.1.0", path = "crates/traceguard-denoise" }
 
 [package]
 name = "traceguard"
@@ -55,6 +57,7 @@ sha2.workspace = true
 thiserror.workspace = true
 traceguard-audit.workspace = true
 traceguard-core.workspace = true
+traceguard-denoise.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
