@@ -14,5 +14,7 @@ arrow-schema.workspace = true
 rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+traceguard-audit.workspace = true
 traceguard-contract.workspace = true
 traceguard-core.workspace = true
+traceguard-denoise.workspace = true

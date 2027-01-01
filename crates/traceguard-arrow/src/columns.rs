@@ -5,10 +5,55 @@ use std::borrow::Cow;
 use std::sync::Arc;
 
 use arrow_array::{
-    Array, ArrayRef, BooleanArray, Int8Array, LargeListArray, ListArray, RecordBatch, UInt8Array,
+    Array, ArrayRef, BooleanArray, Int8Array, LargeListArray, LargeStringArray, ListArray,
+    RecordBatch, StringArray, StringViewArray, UInt8Array,
 };
-use arrow_schema::{Field, Schema};
+use arrow_schema::{DataType, Field, Schema};
 use traceguard_core::{Result, TraceError};
+
+/// Zero-copy borrowed view over Arrow `Utf8`, `LargeUtf8`, or `Utf8View` columns.
+pub(crate) enum StringColumnView<'a> {
+    Utf8(&'a StringArray),
+    LargeUtf8(&'a LargeStringArray),
+    Utf8View(&'a StringViewArray),
+}
+
+impl<'a> StringColumnView<'a> {
+    pub(crate) fn from_batch(batch: &'a RecordBatch, col_name: &str) -> Result<Self> {
+        let col = batch.column_by_name(col_name).ok_or_else(|| {
+            TraceError::InvalidConfig(format!("missing Arrow column {col_name:?}"))
+        })?;
+        match col.data_type() {
+            DataType::Utf8 => Ok(Self::Utf8(
+                col.as_any()
+                    .downcast_ref::<StringArray>()
+                    .expect("Utf8 downcast"),
+            )),
+            DataType::LargeUtf8 => Ok(Self::LargeUtf8(
+                col.as_any()
+                    .downcast_ref::<LargeStringArray>()
+                    .expect("LargeUtf8 downcast"),
+            )),
+            DataType::Utf8View => Ok(Self::Utf8View(
+                col.as_any()
+                    .downcast_ref::<StringViewArray>()
+                    .expect("Utf8View downcast"),
+            )),
+            other => Err(TraceError::InvalidConfig(format!(
+                "column {col_name:?} must be Utf8, LargeUtf8, or Utf8View; got {other:?}"
+            ))),
+        }
+    }
+
+    #[inline]
+    pub(crate) fn get(&self, row: usize) -> Option<&'a str> {
+        match self {
+            Self::Utf8(arr) => (!arr.is_null(row)).then(|| arr.value(row)),
+            Self::LargeUtf8(arr) => (!arr.is_null(row)).then(|| arr.value(row)),
+            Self::Utf8View(arr) => (!arr.is_null(row)).then(|| arr.value(row)),
+        }
+    }
+}
 
 /// Zero-copy borrowed view over Arrow `List(UInt8)` / `LargeList(UInt8)` columns
 /// (with safe `Int8` fallback mapping negative values to `255` so contracts fail

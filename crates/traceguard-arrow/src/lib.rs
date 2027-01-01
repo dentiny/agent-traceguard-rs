@@ -10,6 +10,8 @@
 pub mod auditor;
 pub(crate) mod columns;
 pub mod loss_mask;
+pub mod trajectory;
 
 pub use auditor::RecordBatchAuditor;
 pub use loss_mask::{LossMaskBatchAuditor, LossMaskBatchConfig};
+pub use trajectory::{TrajectoryBatchAuditor, TrajectoryBatchConfig};
