@@ -17,5 +17,6 @@ pub use traceguard_core::{
 };
 pub use traceguard_denoise as denoise;
 pub use traceguard_denoise::{
-    LoopDetector, LoopDetectorConfig, ToolContractConfig, ToolContractValidator,
+    BloatAction, BloatDiagnostics, BloatKind, LogBloatCleaner, LogBloatConfig, LoopDetector,
+    LoopDetectorConfig, ToolContractConfig, ToolContractValidator,
 };
