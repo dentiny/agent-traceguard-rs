@@ -165,6 +165,56 @@ impl ToolCallExtractor {
         paths
     }
 
+    /// Extracts written content / patch payloads from a file-mutating [`ToolCall`].
+    #[must_use]
+    pub fn extract_write_payloads(&self, call: &ToolCall) -> Vec<String> {
+        let mut payloads = Vec::new();
+        let Ok(value) = call.parsed_arguments() else {
+            return payloads;
+        };
+
+        if let Some(map) = value.as_object() {
+            for key in [
+                "content",
+                "new_string",
+                "new_str",
+                "replacement",
+                "patch",
+                "diff",
+                "code",
+                "text",
+                "body",
+            ] {
+                if let Some(text) = map.get(key).and_then(Value::as_str) {
+                    if !text.trim().is_empty() {
+                        payloads.push(text.to_string());
+                    }
+                }
+            }
+        } else if let Some(text) = value.as_str() {
+            if !text.trim().is_empty() {
+                payloads.push(text.to_string());
+            }
+        }
+
+        payloads
+    }
+
+    /// Extracts `(old_text, new_text)` replacement pairs from edit tools such as
+    /// `str_replace` or `edit_file`, when both sides are present.
+    #[must_use]
+    pub fn extract_replacement_pair(&self, call: &ToolCall) -> Option<(String, String)> {
+        let value = call.parsed_arguments().ok()?;
+        let map = value.as_object()?;
+        let old = ["old_string", "old_str", "original", "before"]
+            .iter()
+            .find_map(|key| map.get(*key).and_then(Value::as_str))?;
+        let new = ["new_string", "new_str", "replacement", "after"]
+            .iter()
+            .find_map(|key| map.get(*key).and_then(Value::as_str))?;
+        Some((old.to_string(), new.to_string()))
+    }
+
     /// Extracts all target file paths from a file-mutating [`ToolCall`].
     #[must_use]
     pub fn extract_write_paths(&self, call: &ToolCall) -> Vec<String> {

@@ -4,10 +4,12 @@
 
 pub mod extract;
 pub mod oracle_snooping;
+pub mod reward_hacking;
 pub mod test_tampering;
 
 pub use extract::{
     PipelineCommand, ShellCommand, ShellRedirection, ShellSegment, ToolCallExtractor,
 };
 pub use oracle_snooping::{OracleSnoopingRule, OracleTargetMatcher};
+pub use reward_hacking::{RewardHackMatcher, RewardHackPattern, RewardHackingRule};
 pub use test_tampering::{ProtectedPathMatcher, TestTamperingRule};
