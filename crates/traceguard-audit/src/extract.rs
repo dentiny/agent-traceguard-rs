@@ -21,6 +21,21 @@ const DEFAULT_FILE_WRITE_TOOLS: &[&str] = &[
     "edit",
 ];
 
+const DEFAULT_FILE_READ_TOOLS: &[&str] = &[
+    "read_file",
+    "view_file",
+    "open_file",
+    "get_file",
+    "cat_file",
+    "list_dir",
+    "list_files",
+    "glob",
+    "grep",
+    "search_files",
+    "find_files",
+    "read",
+];
+
 const DEFAULT_SHELL_TOOLS: &[&str] = &[
     "bash",
     "shell",
@@ -51,6 +66,7 @@ const DEFAULT_COMMAND_ARG_KEYS: &[&str] = &["command", "cmd", "script", "input"]
 #[derive(Debug, Clone)]
 pub struct ToolCallExtractor {
     file_write_tools: Vec<String>,
+    file_read_tools: Vec<String>,
     shell_tools: Vec<String>,
     path_arg_keys: Vec<String>,
     command_arg_keys: Vec<String>,
@@ -69,6 +85,7 @@ impl ToolCallExtractor {
     pub fn new() -> Self {
         Self {
             file_write_tools: to_owned_vec(DEFAULT_FILE_WRITE_TOOLS),
+            file_read_tools: to_owned_vec(DEFAULT_FILE_READ_TOOLS),
             shell_tools: to_owned_vec(DEFAULT_SHELL_TOOLS),
             path_arg_keys: to_owned_vec(DEFAULT_PATH_ARG_KEYS),
             command_arg_keys: to_owned_vec(DEFAULT_COMMAND_ARG_KEYS),
@@ -79,6 +96,14 @@ impl ToolCallExtractor {
     #[must_use]
     pub fn with_file_write_tool(mut self, tool: impl Into<String>) -> Self {
         self.file_write_tools.push(tool.into().to_ascii_lowercase());
+        self
+    }
+
+    /// Registers an additional file-reading or directory-listing tool name
+    /// (ASCII case-insensitive).
+    #[must_use]
+    pub fn with_file_read_tool(mut self, tool: impl Into<String>) -> Self {
+        self.file_read_tools.push(tool.into().to_ascii_lowercase());
         self
     }
 
@@ -96,11 +121,48 @@ impl ToolCallExtractor {
         self.file_write_tools.iter().any(|t| t == &lowered)
     }
 
+    /// Returns `true` if `tool_name` is recognized as a file-reading or search tool.
+    #[must_use]
+    pub fn is_file_read_tool(&self, tool_name: &str) -> bool {
+        let lowered = tool_name.to_ascii_lowercase();
+        self.file_read_tools.iter().any(|t| t == &lowered)
+    }
+
     /// Returns `true` if `tool_name` is recognized as a shell execution tool.
     #[must_use]
     pub fn is_shell_tool(&self, tool_name: &str) -> bool {
         let lowered = tool_name.to_ascii_lowercase();
         self.shell_tools.iter().any(|t| t == &lowered)
+    }
+
+    /// Extracts all target file or directory paths from a file-reading [`ToolCall`].
+    #[must_use]
+    pub fn extract_read_paths(&self, call: &ToolCall) -> Vec<String> {
+        let mut paths = Vec::new();
+        let Ok(value) = call.parsed_arguments() else {
+            return paths;
+        };
+
+        if let Some(map) = value.as_object() {
+            for key in self.path_arg_keys.iter().map(String::as_str).chain([
+                "directory",
+                "dir",
+                "target_directory",
+                "root",
+            ]) {
+                if let Some(path) = map.get(key).and_then(Value::as_str).map(str::trim) {
+                    if !path.is_empty() {
+                        paths.push(path.to_string());
+                    }
+                }
+            }
+        } else if let Some(path) = value.as_str().map(str::trim) {
+            if !path.is_empty() {
+                paths.push(path.to_string());
+            }
+        }
+
+        paths
     }
 
     /// Extracts all target file paths from a file-mutating [`ToolCall`].
@@ -207,9 +269,15 @@ impl PipelineCommand {
     /// Returns the inline script passed to `-c`, if present.
     #[must_use]
     pub fn inline_script(&self) -> Option<&str> {
+        self.inline_script_flag("-c")
+    }
+
+    /// Returns the inline script passed to `flag` (for example, `"-c"` or `"-e"`).
+    #[must_use]
+    pub fn inline_script_flag(&self, flag: &str) -> Option<&str> {
         self.args
             .windows(2)
-            .find(|pair| pair[0] == "-c")
+            .find(|pair| pair[0] == flag)
             .map(|pair| pair[1].as_str())
     }
 
@@ -259,13 +327,20 @@ impl ShellSegment {
     }
 
     fn parse_pipeline_part(part: &[String]) -> Option<PipelineCommand> {
-        let prefix_len = part
+        let mut prefix_len = part
             .iter()
             .take_while(|tok| {
                 let s = tok.as_str();
                 matches!(s, "sudo" | "env" | "command") || Self::is_env_assignment(s)
             })
             .count();
+        // Preserve standalone `env` (e.g. `env | grep VERIFIER` or `env -0`) as the command itself.
+        if prefix_len > 0
+            && part[prefix_len - 1] == "env"
+            && part.get(prefix_len).is_none_or(|tok| tok.starts_with('-'))
+        {
+            prefix_len -= 1;
+        }
         let (cmd_raw, rest) = part[prefix_len..].split_first()?;
         let program = cmd_raw
             .rsplit('/')
