@@ -10,6 +10,7 @@ categories = ["text-processing", "development-tools"]
 
 [dependencies]
 aho-corasick.workspace = true
+rayon.workspace = true
 regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -508,6 +508,7 @@ name = "traceguard-denoise"
 version = "0.1.0"
 dependencies = [
  "aho-corasick",
+ "rayon",
  "regex",
  "serde",
  "serde_json",
