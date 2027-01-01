@@ -10,6 +10,7 @@ categories = ["development-tools", "text-processing"]
 
 [dependencies]
 aho-corasick.workspace = true
+regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 traceguard-core.workspace = true

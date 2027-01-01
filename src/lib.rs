@@ -3,7 +3,8 @@
 
 pub use traceguard_audit as audit;
 pub use traceguard_audit::{
-    LeakageSignature, LeakageSignatureCatalog, OracleSnoopingRule, OracleTargetMatcher,
+    CustomPatternConfig, CustomPatternRule, CustomRuleSpec, LeakageSignature,
+    LeakageSignatureCatalog, OracleSnoopingRule, OracleTargetMatcher, PatternTarget,
     PipelineCommand, ProtectedPathMatcher, RewardHackMatcher, RewardHackPattern, RewardHackingRule,
     ShellCommand, ShellRedirection, ShellSegment, TestTamperingRule, ToolCallExtractor,
     VerifierLeakageRule,
