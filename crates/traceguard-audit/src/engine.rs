@@ -5,7 +5,7 @@ use std::fmt;
 
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
-use traceguard_core::{AuditReport, AuditRule, Result, Severity, Trajectory};
+use traceguard_core::{AuditReport, AuditRule, Result, RuleId, Severity, Trajectory};
 
 use crate::custom_pattern::{CustomPatternConfig, CustomPatternRule};
 use crate::oracle_snooping::OracleSnoopingRule;
@@ -28,8 +28,8 @@ pub struct AuditSummary {
     pub critical_findings: usize,
     /// Total number of [`Severity::Warning`] findings.
     pub warning_findings: usize,
-    /// Deterministic count of findings grouped by `rule_id`.
-    pub findings_by_rule: BTreeMap<String, usize>,
+    /// Deterministic count of findings grouped by [`RuleId`].
+    pub findings_by_rule: BTreeMap<RuleId, usize>,
 }
 
 impl AuditSummary {
@@ -134,10 +134,13 @@ impl AuditEngine {
         Ok(self.with_rule(rule))
     }
 
-    /// Returns the registered rule identifiers in evaluation order.
+    /// Returns the registered [`RuleId`]s in evaluation order.
     #[must_use]
-    pub fn rule_ids(&self) -> Vec<&'static str> {
-        self.rules.iter().map(|rule| rule.rule_id()).collect()
+    pub fn rule_ids(&self) -> Vec<RuleId> {
+        self.rules
+            .iter()
+            .map(|rule| RuleId::from(rule.rule_id()))
+            .collect()
     }
 
     /// Returns the number of registered rules.

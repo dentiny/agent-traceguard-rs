@@ -1,8 +1,73 @@
 //! Non-destructive audit findings and monotonic audit reports.
 
+use std::borrow::Borrow;
+use std::fmt;
+
 use serde::{Deserialize, Serialize};
 
 use crate::trajectory::{Trajectory, TrajectoryMetrics};
+
+/// Strongly-typed, stable machine-readable identifier for an audit rule or
+/// trajectory transform (for example, `"audit.test_tampering"`).
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct RuleId(String);
+
+impl RuleId {
+    /// Creates a new [`RuleId`].
+    #[must_use]
+    pub fn new(id: impl Into<String>) -> Self {
+        Self(id.into())
+    }
+
+    /// Returns the underlying identifier string slice.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl AsRef<str> for RuleId {
+    fn as_ref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl Borrow<str> for RuleId {
+    fn borrow(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl fmt::Display for RuleId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl From<&str> for RuleId {
+    fn from(value: &str) -> Self {
+        Self(value.to_string())
+    }
+}
+
+impl From<String> for RuleId {
+    fn from(value: String) -> Self {
+        Self(value)
+    }
+}
+
+impl PartialEq<str> for RuleId {
+    fn eq(&self, other: &str) -> bool {
+        self.0 == other
+    }
+}
+
+impl PartialEq<&str> for RuleId {
+    fn eq(&self, other: &&str) -> bool {
+        self.0 == *other
+    }
+}
 
 /// Severity level for an [`AuditFinding`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -18,7 +83,7 @@ pub enum Severity {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AuditFinding {
     /// Stable identifier of the rule or transform that emitted this finding.
-    pub rule_id: String,
+    pub rule_id: RuleId,
     /// Severity determining whether this finding blocks training eligibility.
     pub severity: Severity,
     /// Zero-based index into `Trajectory::steps`, if localized to a single step.
@@ -37,7 +102,7 @@ pub type Finding = AuditFinding;
 impl AuditFinding {
     /// Creates a [`Severity::Critical`] finding.
     #[must_use]
-    pub fn critical(rule_id: impl Into<String>, message: impl Into<String>) -> Self {
+    pub fn critical(rule_id: impl Into<RuleId>, message: impl Into<String>) -> Self {
         Self {
             rule_id: rule_id.into(),
             severity: Severity::Critical,
@@ -49,7 +114,7 @@ impl AuditFinding {
 
     /// Creates a [`Severity::Warning`] finding.
     #[must_use]
-    pub fn warning(rule_id: impl Into<String>, message: impl Into<String>) -> Self {
+    pub fn warning(rule_id: impl Into<RuleId>, message: impl Into<String>) -> Self {
         Self {
             rule_id: rule_id.into(),
             severity: Severity::Warning,

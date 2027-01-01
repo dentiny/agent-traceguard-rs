@@ -12,6 +12,6 @@ pub use traceguard_audit::{
 pub use traceguard_core as core;
 pub use traceguard_core::{
     strip_verifier_fields, strip_verifier_fields_from_value, AuditFinding, AuditReport, AuditRule,
-    Finding, Result, Role, Severity, Step, StripOutcome, ToolCall, TraceError, Trajectory,
+    Finding, Result, Role, RuleId, Severity, Step, StripOutcome, ToolCall, TraceError, Trajectory,
     TrajectoryMetrics, TrajectoryTransform, VerifierStripper,
 };
