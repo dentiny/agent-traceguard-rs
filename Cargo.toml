@@ -70,3 +70,4 @@ traceguard-denoise.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
+traceguard-adapter.workspace = true
