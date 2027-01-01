@@ -9,6 +9,7 @@ keywords = ["agent", "trajectory", "audit", "anti-gaming", "llm"]
 categories = ["development-tools", "text-processing"]
 
 [dependencies]
+aho-corasick.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 traceguard-core.workspace = true
