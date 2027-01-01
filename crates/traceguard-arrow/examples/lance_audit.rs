@@ -1,128 +1,27 @@
-//! Zero-copy Apache Arrow v59 example auditing a real local Lance dataset with
-//! `TrajectoryBatchAuditor` and `LossMaskBatchAuditor`.
+//! Zero-copy Apache Arrow v59 example auditing a checked-in local Lance dataset
+//! with `TrajectoryBatchAuditor` and `LossMaskBatchAuditor`.
 //!
-//! Run with the bundled ATIF v1.8 dataset (auto-materialized into a local
-//! `.lance` dataset at `examples/data/atif_rollouts.lance`):
+//! Run directly against the bundled local Lance dataset (`examples/data/atif_rollouts.lance`):
 //!   cargo run -p traceguard-arrow --example lance_audit
 //!
-//! Or run directly against any existing local `.lance` dataset containing a
-//! `trajectory_json` (`Utf8`/`LargeUtf8`/`Utf8View`) and/or `role_mask` +
-//! `loss_mask` (`List<UInt8/Int8>`) columns:
+//! Or pass any local `.lance` dataset path containing `trajectory_json`
+//! (`Utf8`/`LargeUtf8`/`Utf8View`) and/or `role_mask` + `loss_mask` (`List<UInt8/Int8>`):
 //!   cargo run -p traceguard-arrow --example lance_audit -- /path/to/rollouts.lance
 
 use std::env;
 use std::error::Error;
-use std::fs;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use arrow_array::builder::{ListBuilder, UInt8Builder};
-use arrow_array::{
-    ArrayRef, BooleanArray, Float64Array, LargeStringArray, RecordBatch, RecordBatchIterator,
-    StringArray, UInt64Array,
-};
-use arrow_schema::{DataType, Field, Schema};
+use arrow_array::{BooleanArray, Float64Array, RecordBatchIterator, StringArray, UInt64Array};
 use futures::TryStreamExt;
 use lance::dataset::{WriteMode, WriteParams};
 use lance::Dataset;
-use traceguard_adapter::{AtifAdapter, TrajectoryAdapter};
 use traceguard_arrow::{
     LossMaskBatchAuditor, RecordBatchAuditor, TrajectoryBatchAuditor, TrajectoryBatchConfig,
 };
-use traceguard_core::{Role, Trajectory};
 
-const DEFAULT_ATIF_JSONL: &str = "examples/data/atif_rollouts.jsonl";
 const DEFAULT_INPUT_LANCE: &str = "examples/data/atif_rollouts.lance";
 const DEFAULT_OUTPUT_LANCE: &str = "examples/data/atif_rollouts_audited.lance";
-
-fn build_u8_list(rows: &[Vec<u8>]) -> ArrayRef {
-    let mut builder = ListBuilder::new(UInt8Builder::new());
-    for row in rows {
-        builder.values().append_slice(row);
-        builder.append(true);
-    }
-    Arc::new(builder.finish())
-}
-
-/// Synthesizes step-aligned `(role_mask, loss_mask)` byte slices from each
-/// trajectory (injecting one intentional tool-leakage row on the last sample so
-/// `LossMaskBatchAuditor` demonstrates catching a silent mask bug).
-fn build_demo_masks(trajectories: &[Trajectory]) -> (Vec<Vec<u8>>, Vec<Vec<u8>>) {
-    let mut role_rows = Vec::with_capacity(trajectories.len());
-    let mut loss_rows = Vec::with_capacity(trajectories.len());
-
-    for (idx, traj) in trajectories.iter().enumerate() {
-        let mut roles = Vec::new();
-        let mut loss = Vec::new();
-        for step in &traj.steps {
-            let role_code = step.role.as_u8();
-            let supervised = u8::from(step.role == Role::Assistant);
-            // Repeat 4 synthetic tokens per turn to mimic tokenized spans.
-            for _ in 0..4 {
-                roles.push(role_code);
-                loss.push(supervised);
-            }
-        }
-        // Ensure complete-sample EOS is an Assistant token unless deliberately broken.
-        if roles.last() != Some(&Role::Assistant.as_u8()) {
-            roles.push(Role::Assistant.as_u8());
-            loss.push(1);
-        }
-        // Deliberately leak a Tool token into loss_mask on the final demo row.
-        if idx + 1 == trajectories.len() {
-            if let Some(tool_pos) = roles.iter().position(|&r| r == Role::Tool.as_u8()) {
-                loss[tool_pos] = 1;
-            }
-        }
-        role_rows.push(roles);
-        loss_rows.push(loss);
-    }
-
-    (role_rows, loss_rows)
-}
-
-async fn materialize_local_lance_from_atif(
-    atif_path: &Path,
-    lance_uri: &str,
-) -> std::result::Result<(), Box<dyn Error>> {
-    let raw = fs::read_to_string(atif_path)?;
-    let adapter = AtifAdapter::new();
-
-    let mut trajectories = Vec::new();
-    for line in raw.lines().map(str::trim).filter(|l| !l.is_empty()) {
-        trajectories.push(adapter.parse_json_str(line)?);
-    }
-
-    let ids: Vec<&str> = trajectories.iter().map(|t| t.id.as_str()).collect();
-    let json_rows: Vec<String> = trajectories
-        .iter()
-        .map(serde_json::to_string)
-        .collect::<std::result::Result<_, _>>()?;
-    let (role_rows, loss_rows) = build_demo_masks(&trajectories);
-
-    let id_arr: ArrayRef = Arc::new(StringArray::from(ids));
-    let traj_arr: ArrayRef = Arc::new(LargeStringArray::from_iter_values(
-        json_rows.iter().map(String::as_str),
-    ));
-    let role_arr = build_u8_list(&role_rows);
-    let loss_arr = build_u8_list(&loss_rows);
-
-    let schema = Arc::new(Schema::new(vec![
-        Field::new("session_id", DataType::Utf8, false),
-        Field::new("trajectory_json", DataType::LargeUtf8, false),
-        Field::new("role_mask", role_arr.data_type().clone(), false),
-        Field::new("loss_mask", loss_arr.data_type().clone(), false),
-    ]));
-    let batch = RecordBatch::try_new(schema.clone(), vec![id_arr, traj_arr, role_arr, loss_arr])?;
-
-    let reader = RecordBatchIterator::new(vec![Ok(batch)], schema);
-    let params = WriteParams {
-        mode: WriteMode::Overwrite,
-        ..Default::default()
-    };
-    Dataset::write(reader, lance_uri, Some(params)).await?;
-    Ok(())
-}
 
 #[tokio::main]
 async fn main() -> std::result::Result<(), Box<dyn Error>> {
@@ -131,14 +30,10 @@ async fn main() -> std::result::Result<(), Box<dyn Error>> {
             let out = format!("{}_audited.lance", custom_path.trim_end_matches(".lance"));
             (custom_path, out)
         }
-        None => {
-            let atif_path = PathBuf::from(DEFAULT_ATIF_JSONL);
-            materialize_local_lance_from_atif(&atif_path, DEFAULT_INPUT_LANCE).await?;
-            (
-                DEFAULT_INPUT_LANCE.to_string(),
-                DEFAULT_OUTPUT_LANCE.to_string(),
-            )
-        }
+        None => (
+            DEFAULT_INPUT_LANCE.to_string(),
+            DEFAULT_OUTPUT_LANCE.to_string(),
+        ),
     };
 
     println!("=== TraceGuard Arrow + Local Lance Dataset Example ===");

@@ -5054,7 +5054,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
- "traceguard-adapter",
  "traceguard-audit",
  "traceguard-contract",
  "traceguard-core",

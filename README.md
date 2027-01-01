@@ -110,12 +110,12 @@ cargo run --example atif_pipeline
 cargo run --example atif_pipeline -- /path/to/trajectory.json
 ```
 
-### 2. Run the Local Lance Dataset + Zero-Copy Arrow Example
+### 2. Run the Bundled Local Lance Dataset + Zero-Copy Arrow Example
 
-`traceguard-arrow` includes a runnable example that opens a real local [Lance](https://github.com/lancedb/lance) dataset (`lance = "15.0.0"`, dev-dependency only — `traceguard-arrow` itself has zero Lance/Parquet dependencies), streams Arrow v59 `RecordBatch`es, runs both `TrajectoryBatchAuditor` and `LossMaskBatchAuditor` zero-copy (`Arc::ptr_eq` verified), and writes the enriched batches to a local output `.lance` dataset:
+This repository checks in a real local [Lance](https://github.com/lancedb/lance) dataset at `examples/data/atif_rollouts.lance` (`session_id`, `trajectory_json: LargeUtf8`, `role_mask: List<UInt8>`, `loss_mask: List<UInt8>`). `traceguard-arrow` includes a runnable example (`lance = "15.0.0"` is a dev-dependency only — `traceguard-arrow` itself has zero Lance/Parquet dependencies) that streams Arrow v59 `RecordBatch`es from Lance, runs both `TrajectoryBatchAuditor` and `LossMaskBatchAuditor` zero-copy (`Arc::ptr_eq` verified), and writes the enriched batches to a local output `.lance` dataset:
 
 ```bash
-# Auto-materialize examples/data/atif_rollouts.jsonl into a local .lance dataset and audit it:
+# Audit the checked-in local Lance dataset at examples/data/atif_rollouts.lance:
 cargo run -p traceguard-arrow --example lance_audit
 
 # Or audit any existing local .lance dataset directly:
