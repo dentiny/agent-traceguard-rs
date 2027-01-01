@@ -5,6 +5,7 @@ members = [
     "crates/traceguard-audit",
     "crates/traceguard-denoise",
     "crates/traceguard-contract",
+    "crates/traceguard-arrow",
 ]
 resolver = "2"
 
@@ -16,6 +17,8 @@ repository = "https://github.com/dentiny/agent-traceguard-rs"
 
 [workspace.dependencies]
 aho-corasick = "1"
+arrow-array = "59"
+arrow-schema = "59"
 clap = { version = "4", features = ["derive"] }
 rayon = "1.10"
 regex = "1"
@@ -25,6 +28,7 @@ sha2 = "0.10"
 tempfile = "3"
 thiserror = "2"
 
+traceguard-arrow = { version = "0.1.0", path = "crates/traceguard-arrow" }
 traceguard-audit = { version = "0.1.0", path = "crates/traceguard-audit" }
 traceguard-contract = { version = "0.1.0", path = "crates/traceguard-contract" }
 traceguard-core = { version = "0.1.0", path = "crates/traceguard-core" }
