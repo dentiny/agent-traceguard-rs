@@ -12,6 +12,8 @@ pub use traceguard_audit::{
 pub use traceguard_contract as contract;
 pub use traceguard_contract::{
     LossMaskConfig, LossMaskContract, LossMaskReport, LossMaskSample, LossMaskViolation,
+    SupervisedNoiseConfig, SupervisedNoiseDetector, SupervisedNoiseReport,
+    SupervisedNoiseViolation, LOSS_MASK_RULE_ID, SUPERVISED_NOISE_RULE_ID,
 };
 pub use traceguard_core as core;
 pub use traceguard_core::{
