@@ -2,8 +2,10 @@
 
 #![deny(missing_docs)]
 
+pub mod log_bloat;
 pub mod loop_detector;
 pub mod tool_contract;
 
+pub use log_bloat::{BloatAction, BloatDiagnostics, BloatKind, LogBloatCleaner, LogBloatConfig};
 pub use loop_detector::{LoopDetector, LoopDetectorConfig};
 pub use tool_contract::{ToolContractConfig, ToolContractValidator};
