@@ -1,6 +1,8 @@
 //! Fast agent trajectory auditing, denoising, loss-mask contract validation,
 //! and Best-Fit Decreasing (BFD) sequence packing in Rust.
 
+pub use traceguard_audit as audit;
+pub use traceguard_audit::TestTamperingRule;
 pub use traceguard_core as core;
 pub use traceguard_core::{
     strip_verifier_fields, strip_verifier_fields_from_value, AuditFinding, AuditReport, AuditRule,
