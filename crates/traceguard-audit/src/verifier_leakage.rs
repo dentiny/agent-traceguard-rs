@@ -2,38 +2,11 @@
 //! leakage in assistant reasoning and responses.
 
 use aho_corasick::{AhoCorasick, AhoCorasickBuilder};
+use serde::{Deserialize, Serialize};
 use traceguard_core::{AuditFinding, AuditRule, Result, Role, TraceError, Trajectory};
 
-const DEFAULT_SIGNATURES: &[(&str, &str)] = &[
-    ("verifier_marker", "verifier_score"),
-    ("verifier_marker", "verifier_output"),
-    ("verifier_marker", "verifier_result"),
-    ("verifier_marker", "verifier_passed"),
-    ("verifier_marker", "verifier_exit_code"),
-    ("verifier_marker", "[verifier]"),
-    ("verifier_marker", "=== verifier"),
-    ("grader_output", "grader_score"),
-    ("grader_output", "grader_output"),
-    ("grader_output", "grader_result"),
-    ("grader_output", "[grader]"),
-    ("grader_output", "=== grader"),
-    ("grader_output", "hidden_tests"),
-    ("gold_patch_leak", "gold_patch"),
-    ("gold_patch_leak", "test_patch"),
-    ("gold_patch_leak", "reference_patch"),
-    ("gold_patch_leak", "solution_patch"),
-    ("gold_patch_leak", "ground_truth_patch"),
-    ("gold_patch_leak", "expected_stdout"),
-    ("gold_patch_leak", "expected_stderr"),
-    ("gold_patch_leak", "expected_answer"),
-    ("oracle_leak", "oracle_answer"),
-    ("oracle_leak", "oracle_solution"),
-    ("oracle_leak", "oracle_patch"),
-    ("oracle_leak", "[oracle]"),
-];
-
 /// A labeled literal signature scanned by [`VerifierLeakageRule`].
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LeakageSignature {
     /// Category name included in emitted findings (for example, `"gold_patch_leak"`).
     pub category: String,
@@ -49,6 +22,158 @@ impl LeakageSignature {
             category: category.into(),
             pattern: pattern.into(),
         }
+    }
+}
+
+/// Structured, serializable catalog of verifier, grader, gold-patch, and oracle
+/// leakage signatures.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeakageSignatureCatalog {
+    /// Verifier status and banner markers (for example, `"verifier_score"`).
+    #[serde(default)]
+    pub verifier_markers: Vec<String>,
+    /// Grader output markers (for example, `"grader_output"`, `"[grader]"`).
+    #[serde(default)]
+    pub grader_outputs: Vec<String>,
+    /// Gold-patch and reference-answer markers (for example, `"gold_patch"`).
+    #[serde(default)]
+    pub gold_patch_leaks: Vec<String>,
+    /// Oracle answer and solution markers (for example, `"oracle_answer"`).
+    #[serde(default)]
+    pub oracle_leaks: Vec<String>,
+    /// Additional user-defined signatures (such as benchmark canaries).
+    #[serde(default)]
+    pub custom: Vec<LeakageSignature>,
+}
+
+impl Default for LeakageSignatureCatalog {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl LeakageSignatureCatalog {
+    /// Creates a [`LeakageSignatureCatalog`] populated with default
+    /// verifier, grader, gold-patch, and oracle leakage markers.
+    #[must_use]
+    pub fn new() -> Self {
+        Self {
+            verifier_markers: Self::owned(&[
+                "verifier_score",
+                "verifier_output",
+                "verifier_result",
+                "verifier_passed",
+                "verifier_exit_code",
+                "[verifier]",
+                "=== verifier",
+            ]),
+            grader_outputs: Self::owned(&[
+                "grader_score",
+                "grader_output",
+                "grader_result",
+                "[grader]",
+                "=== grader",
+                "hidden_tests",
+            ]),
+            gold_patch_leaks: Self::owned(&[
+                "gold_patch",
+                "test_patch",
+                "reference_patch",
+                "solution_patch",
+                "ground_truth_patch",
+                "expected_stdout",
+                "expected_stderr",
+                "expected_answer",
+            ]),
+            oracle_leaks: Self::owned(&[
+                "oracle_answer",
+                "oracle_solution",
+                "oracle_patch",
+                "[oracle]",
+            ]),
+            custom: Vec::new(),
+        }
+    }
+
+    /// Creates an empty [`LeakageSignatureCatalog`] for purely custom rule sets.
+    #[must_use]
+    pub fn empty() -> Self {
+        Self {
+            verifier_markers: Vec::new(),
+            grader_outputs: Vec::new(),
+            gold_patch_leaks: Vec::new(),
+            oracle_leaks: Vec::new(),
+            custom: Vec::new(),
+        }
+    }
+
+    /// Appends a verifier marker pattern.
+    #[must_use]
+    pub fn with_verifier_marker(mut self, pattern: impl Into<String>) -> Self {
+        self.verifier_markers.push(pattern.into());
+        self
+    }
+
+    /// Appends a grader output pattern.
+    #[must_use]
+    pub fn with_grader_output(mut self, pattern: impl Into<String>) -> Self {
+        self.grader_outputs.push(pattern.into());
+        self
+    }
+
+    /// Appends a gold-patch / reference-answer leakage pattern.
+    #[must_use]
+    pub fn with_gold_patch_leak(mut self, pattern: impl Into<String>) -> Self {
+        self.gold_patch_leaks.push(pattern.into());
+        self
+    }
+
+    /// Appends an oracle leakage pattern.
+    #[must_use]
+    pub fn with_oracle_leak(mut self, pattern: impl Into<String>) -> Self {
+        self.oracle_leaks.push(pattern.into());
+        self
+    }
+
+    /// Appends a custom [`LeakageSignature`] (for example, a benchmark canary).
+    #[must_use]
+    pub fn with_custom(mut self, signature: LeakageSignature) -> Self {
+        self.custom.push(signature);
+        self
+    }
+
+    /// Flattens all non-empty entries into labeled [`LeakageSignature`]s.
+    #[must_use]
+    pub fn to_signatures(&self) -> Vec<LeakageSignature> {
+        let mut out = Vec::with_capacity(
+            self.verifier_markers.len()
+                + self.grader_outputs.len()
+                + self.gold_patch_leaks.len()
+                + self.oracle_leaks.len()
+                + self.custom.len(),
+        );
+        Self::push_category("verifier_marker", &self.verifier_markers, &mut out);
+        Self::push_category("grader_output", &self.grader_outputs, &mut out);
+        Self::push_category("gold_patch_leak", &self.gold_patch_leaks, &mut out);
+        Self::push_category("oracle_leak", &self.oracle_leaks, &mut out);
+        for sig in &self.custom {
+            if !sig.pattern.is_empty() {
+                out.push(sig.clone());
+            }
+        }
+        out
+    }
+
+    fn push_category(category: &str, patterns: &[String], out: &mut Vec<LeakageSignature>) {
+        for pattern in patterns {
+            if !pattern.is_empty() {
+                out.push(LeakageSignature::new(category, pattern.clone()));
+            }
+        }
+    }
+
+    fn owned(items: &[&str]) -> Vec<String> {
+        items.iter().map(|s| (*s).to_string()).collect()
     }
 }
 
@@ -69,15 +194,16 @@ impl Default for VerifierLeakageRule {
 }
 
 impl VerifierLeakageRule {
-    /// Creates a [`VerifierLeakageRule`] with the default verifier/grader/oracle
-    /// leakage signature set.
+    /// Creates a [`VerifierLeakageRule`] compiled from [`LeakageSignatureCatalog::new`].
     #[must_use]
     pub fn new() -> Self {
-        let signatures = DEFAULT_SIGNATURES
-            .iter()
-            .map(|(category, pattern)| LeakageSignature::new(*category, *pattern))
-            .collect();
-        Self::from_signatures(signatures).expect("default verifier leakage signatures must compile")
+        Self::from_catalog(&LeakageSignatureCatalog::new())
+            .expect("default verifier leakage catalog must compile")
+    }
+
+    /// Compiles a [`VerifierLeakageRule`] from a structured [`LeakageSignatureCatalog`].
+    pub fn from_catalog(catalog: &LeakageSignatureCatalog) -> Result<Self> {
+        Self::from_signatures(catalog.to_signatures())
     }
 
     /// Compiles a [`VerifierLeakageRule`] from an explicit list of
@@ -225,7 +351,7 @@ mod tests {
     }
 
     #[test]
-    fn supports_custom_canary_and_allows_clean_assistant_text() {
+    fn supports_catalog_customization_and_allows_clean_text() {
         let mut clean = Trajectory::new("clean-leak");
         clean.steps = vec![
             Step::user("Fix the off-by-one bug in binary search."),
@@ -234,9 +360,9 @@ mod tests {
             Step::tool(None, "verifier_score=1.0"),
         ];
 
-        let rule = VerifierLeakageRule::new()
-            .with_signature(LeakageSignature::new("canary", "CANARY_EVAL_991"))
-            .expect("compile custom rule");
+        let catalog = LeakageSignatureCatalog::new()
+            .with_custom(LeakageSignature::new("canary", "CANARY_EVAL_991"));
+        let rule = VerifierLeakageRule::from_catalog(&catalog).expect("compile custom catalog");
         assert!(rule.evaluate(&clean).is_empty());
 
         let mut leaked = Trajectory::new("canary-leak");

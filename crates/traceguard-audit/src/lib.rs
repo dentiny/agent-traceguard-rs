@@ -14,4 +14,4 @@ pub use extract::{
 pub use oracle_snooping::{OracleSnoopingRule, OracleTargetMatcher};
 pub use reward_hacking::{RewardHackMatcher, RewardHackPattern, RewardHackingRule};
 pub use test_tampering::{ProtectedPathMatcher, TestTamperingRule};
-pub use verifier_leakage::{LeakageSignature, VerifierLeakageRule};
+pub use verifier_leakage::{LeakageSignature, LeakageSignatureCatalog, VerifierLeakageRule};
