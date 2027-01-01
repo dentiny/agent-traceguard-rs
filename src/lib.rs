@@ -16,4 +16,6 @@ pub use traceguard_core::{
     TrajectoryMetrics, TrajectoryTransform, VerifierStripper,
 };
 pub use traceguard_denoise as denoise;
-pub use traceguard_denoise::{LoopDetector, LoopDetectorConfig};
+pub use traceguard_denoise::{
+    LoopDetector, LoopDetectorConfig, ToolContractConfig, ToolContractValidator,
+};
