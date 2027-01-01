@@ -571,6 +571,26 @@ impl ShellCommand {
     }
 }
 
-fn to_owned_vec(items: &[&str]) -> Vec<String> {
+pub(crate) fn to_owned_vec(items: &[&str]) -> Vec<String> {
     items.iter().map(|s| (*s).to_string()).collect()
+}
+
+pub(crate) fn normalize_path(raw: &str) -> String {
+    let trimmed = raw
+        .trim()
+        .trim_matches(|c| matches!(c, '\'' | '"' | '`' | ',' | ';' | ':'))
+        .replace('\\', "/");
+    trimmed
+        .strip_prefix("./")
+        .unwrap_or(&trimmed)
+        .to_ascii_lowercase()
+}
+
+#[cfg(test)]
+pub(crate) fn bash_call(cmd: &str) -> ToolCall {
+    ToolCall::new(
+        Some("c1".to_string()),
+        "bash",
+        serde_json::json!({ "command": cmd }).to_string(),
+    )
 }

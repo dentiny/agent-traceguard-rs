@@ -17,7 +17,7 @@ use traceguard_core::{
 use traceguard_denoise::DenoiseEngine;
 
 use crate::auditor::RecordBatchAuditor;
-use crate::columns::{append_columns, StringColumnView};
+use crate::columns::{append_columns, serialize_json_array, StringColumnView};
 
 /// Column-name and stage-toggle configuration for [`TrajectoryBatchAuditor`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -233,11 +233,7 @@ impl TrajectoryBatchAuditor {
             report.add_findings(self.noise_detector.evaluate(&trajectory));
         }
 
-        let findings_json = if report.findings.is_empty() {
-            "[]".to_string()
-        } else {
-            serde_json::to_string(&report.findings).unwrap_or_else(|_| "[]".to_string())
-        };
+        let findings_json = serialize_json_array(&report.findings);
         let cleaned_json = self
             .config
             .cleaned_trajectory_col
@@ -254,8 +250,7 @@ impl TrajectoryBatchAuditor {
 
     fn fail_row(reason: &str) -> RowAuditOutcome {
         let finding = AuditFinding::critical("arrow.trajectory", reason);
-        let findings_json =
-            serde_json::to_string(&vec![finding]).unwrap_or_else(|_| "[]".to_string());
+        let findings_json = serialize_json_array(&[finding]);
         RowAuditOutcome {
             passed: false,
             critical_count: 1,

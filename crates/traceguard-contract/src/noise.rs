@@ -130,11 +130,8 @@ impl SupervisedNoiseReport {
         self.errors
             .iter()
             .map(|err| {
-                let message = format!("{err:?}");
-                let mut finding = match severity {
-                    Severity::Critical => AuditFinding::critical(SUPERVISED_NOISE_RULE_ID, message),
-                    Severity::Warning => AuditFinding::warning(SUPERVISED_NOISE_RULE_ID, message),
-                };
+                let mut finding =
+                    AuditFinding::new(SUPERVISED_NOISE_RULE_ID, severity, format!("{err:?}"));
                 if let SupervisedNoiseViolation::HexEncodedBlob {
                     step_index: Some(idx),
                     ..
@@ -364,13 +361,12 @@ impl SupervisedNoiseDetector {
         step_idx: usize,
         violation: &SupervisedNoiseViolation,
     ) -> AuditFinding {
-        let message =
-            format!("detected encoded noise in supervised assistant span ({violation:?})");
-        let finding = match self.config.severity {
-            Severity::Critical => AuditFinding::critical(self.rule_id(), message),
-            Severity::Warning => AuditFinding::warning(self.rule_id(), message),
-        };
-        finding.with_step(step_idx)
+        AuditFinding::new(
+            self.rule_id(),
+            self.config.severity,
+            format!("detected encoded noise in supervised assistant span ({violation:?})"),
+        )
+        .with_step(step_idx)
     }
 }
 

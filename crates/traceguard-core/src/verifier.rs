@@ -67,12 +67,12 @@ impl StripOutcome {
         self.removed_paths
             .iter()
             .map(|path| {
-                let msg = format!("stripped forbidden verifier metadata field `{path}`");
-                let finding = match severity {
-                    Severity::Critical => AuditFinding::critical(rule_id, msg),
-                    Severity::Warning => AuditFinding::warning(rule_id, msg),
-                };
-                finding.with_evidence(path.clone())
+                AuditFinding::new(
+                    rule_id,
+                    severity,
+                    format!("stripped forbidden verifier metadata field `{path}`"),
+                )
+                .with_evidence(path.clone())
             })
             .collect()
     }

@@ -4,7 +4,7 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use traceguard_core::{AuditFinding, AuditRule, Result, Role, Severity, TraceError, Trajectory};
 
-use crate::extract::ToolCallExtractor;
+use crate::extract::{normalize_path, ToolCallExtractor};
 
 /// Trajectory region inspected by a [`CustomRuleSpec`].
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,7 +134,7 @@ impl CustomPatternRule {
         let forbidden_paths = config
             .forbidden_paths
             .iter()
-            .map(|p| Self::normalize_path(p))
+            .map(|p| normalize_path(p))
             .filter(|p| !p.is_empty())
             .collect();
 
@@ -184,19 +184,8 @@ impl CustomPatternRule {
         self.compiled_rules.len()
     }
 
-    fn normalize_path(raw: &str) -> String {
-        let trimmed = raw
-            .trim()
-            .trim_matches(|c| matches!(c, '\'' | '"' | '`'))
-            .replace('\\', "/");
-        trimmed
-            .strip_prefix("./")
-            .unwrap_or(&trimmed)
-            .to_ascii_lowercase()
-    }
-
     fn match_forbidden_path(&self, candidate: &str) -> Option<&str> {
-        let normalized = Self::normalize_path(candidate);
+        let normalized = normalize_path(candidate);
         self.forbidden_paths
             .iter()
             .find(|forbidden| normalized.contains(forbidden.as_str()))
@@ -303,10 +292,7 @@ impl CustomPatternRule {
                         .as_deref()
                         .unwrap_or(&compiled.spec.regex)
                 );
-                let finding = match compiled.spec.severity {
-                    Severity::Critical => AuditFinding::critical(self.rule_id(), message),
-                    Severity::Warning => AuditFinding::warning(self.rule_id(), message),
-                };
+                let finding = AuditFinding::new(self.rule_id(), compiled.spec.severity, message);
                 findings.push(finding.with_step(step_idx).with_evidence(snippet));
             }
         }

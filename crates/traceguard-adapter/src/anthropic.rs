@@ -1,56 +1,14 @@
 //! Adapter normalizing Anthropic Messages API JSONL records (`system`,
 //! `thinking`, `tool_use`, and `tool_result` blocks) into [`Trajectory`] IR.
 
-use std::collections::BTreeMap;
-
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use traceguard_core::{Result, Role, Step, ToolCall, TraceError, Trajectory};
 
-use crate::adapter::TrajectoryAdapter;
+use crate::adapter::{AdapterConfig, TrajectoryAdapter};
+use crate::common::{extract_id, extract_metadata, extract_tool_names, serialize_arguments};
 
 /// Configuration controlling [`AnthropicAdapter`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AnthropicAdapterConfig {
-    /// Fallback trajectory identifier when no `id` / `trajectory_id` / `task_id`
-    /// field is present (default: `"unnamed"`).
-    pub default_id: String,
-    /// Copy unknown top-level JSON keys into `Trajectory::metadata` so
-    /// downstream `VerifierStripper` can detect leaked keys fail-closed
-    /// (default: `true`).
-    pub preserve_extra_top_level_fields: bool,
-}
-
-impl Default for AnthropicAdapterConfig {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl AnthropicAdapterConfig {
-    /// Creates an [`AnthropicAdapterConfig`] with recommended defaults.
-    #[must_use]
-    pub fn new() -> Self {
-        Self {
-            default_id: "unnamed".to_string(),
-            preserve_extra_top_level_fields: true,
-        }
-    }
-
-    /// Sets the fallback trajectory identifier.
-    #[must_use]
-    pub fn with_default_id(mut self, id: impl Into<String>) -> Self {
-        self.default_id = id.into();
-        self
-    }
-
-    /// Controls whether extra top-level JSON fields are preserved in `metadata`.
-    #[must_use]
-    pub fn with_preserve_extra_top_level_fields(mut self, preserve: bool) -> Self {
-        self.preserve_extra_top_level_fields = preserve;
-        self
-    }
-}
+pub type AnthropicAdapterConfig = AdapterConfig;
 
 /// Normalizes Anthropic Messages API rollouts into [`Trajectory`] IR.
 ///
@@ -89,33 +47,19 @@ impl AnthropicAdapter {
     }
 
     fn extract_id(&self, obj: &serde_json::Map<String, Value>) -> String {
-        for key in ["id", "trajectory_id", "task_id", "sample_id"] {
-            if let Some(id) = obj
-                .get(key)
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
-                return id.to_string();
-            }
-        }
-        self.config.default_id.clone()
+        extract_id(
+            obj,
+            &["id", "trajectory_id", "task_id", "sample_id"],
+            &self.config.default_id,
+        )
     }
 
     fn extract_declared_tools(obj: &serde_json::Map<String, Value>) -> Vec<String> {
-        let Some(tools) = obj.get("tools").and_then(Value::as_array) else {
-            return Vec::new();
-        };
-        let mut declared = Vec::with_capacity(tools.len());
-        for entry in tools {
-            let name = entry
-                .as_str()
-                .or_else(|| entry.get("name").and_then(Value::as_str));
-            if let Some(name) = name.map(str::trim).filter(|s| !s.is_empty()) {
-                declared.push(name.to_string());
-            }
-        }
-        declared
+        extract_tool_names(
+            obj.get("tools")
+                .and_then(Value::as_array)
+                .map(Vec::as_slice),
+        )
     }
 
     fn extract_system_step(obj: &serde_json::Map<String, Value>) -> Result<Option<Step>> {
@@ -135,25 +79,16 @@ impl AnthropicAdapter {
         }
     }
 
-    fn extract_metadata(&self, obj: &serde_json::Map<String, Value>) -> BTreeMap<String, Value> {
-        let mut metadata = BTreeMap::new();
-        if let Some(meta_obj) = obj.get("metadata").and_then(Value::as_object) {
-            for (k, v) in meta_obj {
-                metadata.insert(k.clone(), v.clone());
-            }
-        }
-        if self.config.preserve_extra_top_level_fields {
-            for (k, v) in obj {
-                if matches!(
-                    k.as_str(),
-                    "id" | "system" | "messages" | "tools" | "metadata"
-                ) {
-                    continue;
-                }
-                metadata.entry(k.clone()).or_insert_with(|| v.clone());
-            }
-        }
-        metadata
+    fn extract_metadata(
+        &self,
+        obj: &serde_json::Map<String, Value>,
+    ) -> std::collections::BTreeMap<String, Value> {
+        extract_metadata(
+            obj,
+            &["metadata"],
+            &["id", "system", "messages", "tools", "metadata"],
+            self.config.preserve_metadata,
+        )
     }
 
     fn parse_message(raw: &Value, index: usize, out: &mut Vec<Step>) -> Result<()> {
@@ -296,11 +231,7 @@ impl AnthropicAdapter {
             })?
             .to_string();
 
-        let arguments = match block.get("input") {
-            None | Some(Value::Null) => "{}".to_string(),
-            Some(Value::String(s)) => s.clone(),
-            Some(other) => serde_json::to_string(other)?,
-        };
+        let arguments = serialize_arguments(block.get("input"), "{}")?;
 
         Ok(ToolCall::new(id, name, arguments))
     }

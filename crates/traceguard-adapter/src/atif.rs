@@ -1,57 +1,14 @@
 //! Adapter normalizing ATIF (Agent Trajectory Interchange Format, Harbor /
 //! Terminal-Bench) JSON trajectories into [`Trajectory`] IR.
 
-use std::collections::BTreeMap;
-
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use traceguard_core::{Result, Role, Step, ToolCall, TraceError, Trajectory};
 
-use crate::adapter::TrajectoryAdapter;
+use crate::adapter::{AdapterConfig, TrajectoryAdapter};
+use crate::common::{extract_id, extract_metadata, extract_tool_names, serialize_arguments};
 
 /// Configuration controlling [`AtifAdapter`].
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AtifAdapterConfig {
-    /// Fallback trajectory identifier when `session_id` / `id` is missing
-    /// (default: `"unnamed"`).
-    pub default_id: String,
-    /// Copy top-level ATIF metadata (`schema_version`, `agent`, `final_metrics`,
-    /// `extra`, and any extra fields) into `Trajectory::metadata` so downstream
-    /// `VerifierStripper` can audit them fail-closed (default: `true`).
-    pub preserve_metadata: bool,
-}
-
-impl Default for AtifAdapterConfig {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl AtifAdapterConfig {
-    /// Creates an [`AtifAdapterConfig`] with recommended defaults.
-    #[must_use]
-    pub fn new() -> Self {
-        Self {
-            default_id: "unnamed".to_string(),
-            preserve_metadata: true,
-        }
-    }
-
-    /// Sets the fallback trajectory identifier.
-    #[must_use]
-    pub fn with_default_id(mut self, id: impl Into<String>) -> Self {
-        self.default_id = id.into();
-        self
-    }
-
-    /// Controls whether top-level ATIF metadata and extra fields are preserved
-    /// in `Trajectory::metadata`.
-    #[must_use]
-    pub fn with_preserve_metadata(mut self, preserve: bool) -> Self {
-        self.preserve_metadata = preserve;
-        self
-    }
-}
+pub type AtifAdapterConfig = AdapterConfig;
 
 /// Normalizes ATIF (Agent Trajectory Interchange Format) rollouts into
 /// [`Trajectory`] IR.
@@ -96,17 +53,11 @@ impl AtifAdapter {
     }
 
     fn extract_id(&self, obj: &serde_json::Map<String, Value>) -> String {
-        for key in ["session_id", "id", "trajectory_id", "task_id"] {
-            if let Some(id) = obj
-                .get(key)
-                .and_then(Value::as_str)
-                .map(str::trim)
-                .filter(|s| !s.is_empty())
-            {
-                return id.to_string();
-            }
-        }
-        self.config.default_id.clone()
+        extract_id(
+            obj,
+            &["session_id", "id", "trajectory_id", "task_id"],
+            &self.config.default_id,
+        )
     }
 
     fn extract_declared_tools(obj: &serde_json::Map<String, Value>) -> Vec<String> {
@@ -116,52 +67,22 @@ impl AtifAdapter {
             .or_else(|| obj.get("tool_definitions"))
             .or_else(|| obj.get("tools"))
             .and_then(Value::as_array);
-
-        let Some(tools) = candidates else {
-            return Vec::new();
-        };
-
-        let mut declared = Vec::with_capacity(tools.len());
-        for entry in tools {
-            let name = entry
-                .as_str()
-                .or_else(|| entry.get("name").and_then(Value::as_str))
-                .or_else(|| {
-                    entry
-                        .get("function")
-                        .and_then(|f| f.get("name"))
-                        .and_then(Value::as_str)
-                });
-            if let Some(name) = name.map(str::trim).filter(|s| !s.is_empty()) {
-                declared.push(name.to_string());
-            }
-        }
-        declared
+        extract_tool_names(candidates.map(Vec::as_slice))
     }
 
-    fn extract_metadata(&self, obj: &serde_json::Map<String, Value>) -> BTreeMap<String, Value> {
-        let mut metadata = BTreeMap::new();
+    fn extract_metadata(
+        &self,
+        obj: &serde_json::Map<String, Value>,
+    ) -> std::collections::BTreeMap<String, Value> {
         if !self.config.preserve_metadata {
-            return metadata;
+            return std::collections::BTreeMap::new();
         }
-
-        if let Some(extra_obj) = obj.get("extra").and_then(Value::as_object) {
-            for (k, v) in extra_obj {
-                metadata.insert(k.clone(), v.clone());
-            }
-        }
-        if let Some(meta_obj) = obj.get("metadata").and_then(Value::as_object) {
-            for (k, v) in meta_obj {
-                metadata.entry(k.clone()).or_insert_with(|| v.clone());
-            }
-        }
-        for (k, v) in obj {
-            if matches!(k.as_str(), "session_id" | "steps" | "extra" | "metadata") {
-                continue;
-            }
-            metadata.entry(k.clone()).or_insert_with(|| v.clone());
-        }
-        metadata
+        extract_metadata(
+            obj,
+            &["extra", "metadata"],
+            &["session_id", "steps", "extra", "metadata"],
+            true,
+        )
     }
 
     fn parse_step(raw: &Value, index: usize, out: &mut Vec<Step>) -> Result<()> {
@@ -269,14 +190,11 @@ impl AtifAdapter {
             })?
             .to_string();
 
-        let arguments = match obj
-            .get("arguments")
-            .or_else(|| obj.get("function").and_then(|f| f.get("arguments")))
-        {
-            None | Some(Value::Null) => "{}".to_string(),
-            Some(Value::String(s)) => s.clone(),
-            Some(other) => serde_json::to_string(other)?,
-        };
+        let arguments = serialize_arguments(
+            obj.get("arguments")
+                .or_else(|| obj.get("function").and_then(|f| f.get("arguments"))),
+            "{}",
+        )?;
 
         Ok(ToolCall::new(id, name, arguments))
     }

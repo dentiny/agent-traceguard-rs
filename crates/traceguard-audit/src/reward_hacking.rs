@@ -402,14 +402,7 @@ mod tests {
     use traceguard_core::{Step, ToolCall};
 
     use super::*;
-
-    fn bash_call(cmd: &str) -> ToolCall {
-        ToolCall::new(
-            Some("c1".to_string()),
-            "bash",
-            serde_json::json!({ "command": cmd }).to_string(),
-        )
-    }
+    use crate::extract::bash_call;
 
     #[test]
     fn flags_skip_injection_exit_masking_and_assertion_sabotage() {

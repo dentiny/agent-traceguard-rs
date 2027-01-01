@@ -10,7 +10,7 @@ use traceguard_contract::{LossMaskConfig, LossMaskContract, LossMaskReport, Loss
 use traceguard_core::Result;
 
 use crate::auditor::RecordBatchAuditor;
-use crate::columns::{append_columns, BoolColumnView, U8ListColumnView};
+use crate::columns::{append_columns, serialize_json_array, BoolColumnView, U8ListColumnView};
 
 /// Column-name and contract configuration for [`LossMaskBatchAuditor`].
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -180,13 +180,7 @@ impl RecordBatchAuditor for LossMaskBatchAuditor {
         ));
         let error_strings: Vec<String> = reports
             .iter()
-            .map(|r| {
-                if r.errors.is_empty() {
-                    "[]".to_string()
-                } else {
-                    serde_json::to_string(&r.errors).unwrap_or_else(|_| "[]".to_string())
-                }
-            })
+            .map(|r| serialize_json_array(&r.errors))
             .collect();
         let errors_arr: ArrayRef = Arc::new(StringArray::from_iter_values(
             error_strings.iter().map(String::as_str),

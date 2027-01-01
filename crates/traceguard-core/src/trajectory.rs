@@ -172,6 +172,34 @@ impl Step {
         self.tool_calls = tool_calls;
         self
     }
+
+    /// Returns borrowed `(field_name, text)` pairs for every text-bearing field
+    /// on this step (`content`, optional `reasoning`, and each `tool_call.arguments`).
+    #[must_use]
+    pub fn text_fields(&self) -> Vec<(&'static str, &str)> {
+        let mut fields =
+            Vec::with_capacity(1 + usize::from(self.reasoning.is_some()) + self.tool_calls.len());
+        fields.push(("content", self.content.as_str()));
+        if let Some(reasoning) = self.reasoning.as_deref() {
+            fields.push(("reasoning", reasoning));
+        }
+        for call in &self.tool_calls {
+            fields.push(("tool_call.arguments", call.arguments.as_str()));
+        }
+        fields
+    }
+
+    /// Visits every mutable text-bearing field (`content`, optional `reasoning`,
+    /// and each `tool_call.arguments`) with its stable field name.
+    pub fn visit_text_fields_mut(&mut self, mut visitor: impl FnMut(&'static str, &mut String)) {
+        visitor("content", &mut self.content);
+        if let Some(reasoning) = self.reasoning.as_mut() {
+            visitor("reasoning", reasoning);
+        }
+        for call in &mut self.tool_calls {
+            visitor("tool_call.arguments", &mut call.arguments);
+        }
+    }
 }
 
 /// Quantitative summary metrics collected for a single [`Trajectory`].

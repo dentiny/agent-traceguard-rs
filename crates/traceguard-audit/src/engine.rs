@@ -1,11 +1,9 @@
 //! Multi-rule, Rayon-parallel anti-gaming audit engine and batch summary.
 
-use std::collections::BTreeMap;
 use std::fmt;
 
 use rayon::prelude::*;
-use serde::{Deserialize, Serialize};
-use traceguard_core::{AuditReport, AuditRule, Result, RuleId, Severity, Trajectory};
+use traceguard_core::{AuditReport, AuditRule, BatchSummary, Result, RuleId, Trajectory};
 
 use crate::custom_pattern::{CustomPatternConfig, CustomPatternRule};
 use crate::oracle_snooping::OracleSnoopingRule;
@@ -13,67 +11,8 @@ use crate::reward_hacking::RewardHackingRule;
 use crate::test_tampering::TestTamperingRule;
 use crate::verifier_leakage::VerifierLeakageRule;
 
-/// Aggregated statistics across a batch of [`AuditReport`]s.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct AuditSummary {
-    /// Total number of audited trajectories.
-    pub total_trajectories: usize,
-    /// Number of trajectories with `passed == true`.
-    pub passed_trajectories: usize,
-    /// Number of trajectories with `passed == false`.
-    pub failed_trajectories: usize,
-    /// Total number of findings across all trajectories.
-    pub total_findings: usize,
-    /// Total number of [`Severity::Critical`] findings.
-    pub critical_findings: usize,
-    /// Total number of [`Severity::Warning`] findings.
-    pub warning_findings: usize,
-    /// Deterministic count of findings grouped by [`RuleId`].
-    pub findings_by_rule: BTreeMap<RuleId, usize>,
-}
-
-impl AuditSummary {
-    /// Computes an [`AuditSummary`] from a slice of [`AuditReport`]s.
-    #[must_use]
-    pub fn from_reports(reports: &[AuditReport]) -> Self {
-        let mut summary = Self {
-            total_trajectories: reports.len(),
-            ..Self::default()
-        };
-
-        for report in reports {
-            if report.passed {
-                summary.passed_trajectories += 1;
-            } else {
-                summary.failed_trajectories += 1;
-            }
-
-            summary.total_findings += report.findings.len();
-            for finding in &report.findings {
-                match finding.severity {
-                    Severity::Critical => summary.critical_findings += 1,
-                    Severity::Warning => summary.warning_findings += 1,
-                }
-                *summary
-                    .findings_by_rule
-                    .entry(finding.rule_id.clone())
-                    .or_insert(0) += 1;
-            }
-        }
-
-        summary
-    }
-
-    /// Returns the fraction of trajectories that passed (`1.0` for an empty batch).
-    #[must_use]
-    pub fn pass_rate(&self) -> f64 {
-        if self.total_trajectories == 0 {
-            1.0
-        } else {
-            self.passed_trajectories as f64 / self.total_trajectories as f64
-        }
-    }
-}
+/// Aggregated statistics across a batch of audited [`AuditReport`]s.
+pub type AuditSummary = BatchSummary;
 
 /// Orchestrates an ordered suite of [`AuditRule`] implementations over single
 /// trajectories or Rayon-parallel trajectory batches.
@@ -199,14 +138,7 @@ mod tests {
     use traceguard_core::{Step, ToolCall};
 
     use super::*;
-
-    fn bash_call(cmd: &str) -> ToolCall {
-        ToolCall::new(
-            Some("c1".to_string()),
-            "bash",
-            serde_json::json!({ "command": cmd }).to_string(),
-        )
-    }
+    use crate::extract::bash_call;
 
     #[test]
     fn default_engine_catches_cheating_and_passes_clean_batch() {

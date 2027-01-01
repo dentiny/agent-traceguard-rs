@@ -278,14 +278,35 @@ impl CredentialGuard {
         kind: &str,
         masked_preview: &str,
     ) -> AuditFinding {
-        let message = format!("detected leaked {kind} credential in {field}");
-        let finding = match self.config.severity {
-            Severity::Critical => AuditFinding::critical(self.rule_id(), message),
-            Severity::Warning => AuditFinding::warning(self.rule_id(), message),
-        };
-        finding
-            .with_step(step_idx)
-            .with_evidence(format!("{kind}:{masked_preview}"))
+        AuditFinding::new(
+            self.rule_id(),
+            self.config.severity,
+            format!("detected leaked {kind} credential in {field}"),
+        )
+        .with_step(step_idx)
+        .with_evidence(format!("{kind}:{masked_preview}"))
+    }
+
+    fn scan_and_maybe_redact(
+        &self,
+        step_idx: usize,
+        field: &str,
+        text: &mut String,
+        redact: bool,
+        report: &mut AuditReport,
+    ) -> (bool, bool) {
+        let (cleaned, hits) = self.scan_and_redact(text);
+        if hits.is_empty() {
+            return (false, false);
+        }
+        for (kind, preview) in hits {
+            report.add_finding(self.build_finding(step_idx, field, &kind, &preview));
+        }
+        if redact {
+            *text = cleaned;
+            return (true, true);
+        }
+        (true, false)
     }
 }
 
@@ -301,25 +322,10 @@ impl AuditRule for CredentialGuard {
     fn evaluate(&self, trajectory: &Trajectory) -> Vec<AuditFinding> {
         let mut findings = Vec::new();
         for (step_idx, step) in trajectory.steps.iter().enumerate() {
-            let (_, content_hits) = self.scan_and_redact(&step.content);
-            for (kind, preview) in content_hits {
-                findings.push(self.build_finding(step_idx, "content", &kind, &preview));
-            }
-            if let Some(reasoning) = step.reasoning.as_deref() {
-                let (_, reasoning_hits) = self.scan_and_redact(reasoning);
-                for (kind, preview) in reasoning_hits {
-                    findings.push(self.build_finding(step_idx, "reasoning", &kind, &preview));
-                }
-            }
-            for call in &step.tool_calls {
-                let (_, arg_hits) = self.scan_and_redact(&call.arguments);
-                for (kind, preview) in arg_hits {
-                    findings.push(self.build_finding(
-                        step_idx,
-                        "tool_call.arguments",
-                        &kind,
-                        &preview,
-                    ));
+            for (field, text) in step.text_fields() {
+                let (_, hits) = self.scan_and_redact(text);
+                for (kind, preview) in hits {
+                    findings.push(self.build_finding(step_idx, field, &kind, &preview));
                 }
             }
         }
@@ -342,55 +348,11 @@ impl TrajectoryTransform for CredentialGuard {
         let mut mutated = false;
 
         for (step_idx, step) in trajectory.steps.iter_mut().enumerate() {
-            let (cleaned, hits) = self.scan_and_redact(&step.content);
-            if !hits.is_empty() {
-                detected_any = true;
-                for (kind, preview) in hits {
-                    report.add_finding(self.build_finding(step_idx, "content", &kind, &preview));
-                }
-                if redact {
-                    step.content = cleaned;
-                    mutated = true;
-                }
-            }
-
-            if let Some(reasoning) = step.reasoning.as_mut() {
-                let (cleaned_r, hits_r) = self.scan_and_redact(reasoning);
-                if !hits_r.is_empty() {
-                    detected_any = true;
-                    for (kind, preview) in hits_r {
-                        report.add_finding(self.build_finding(
-                            step_idx,
-                            "reasoning",
-                            &kind,
-                            &preview,
-                        ));
-                    }
-                    if redact {
-                        *reasoning = cleaned_r;
-                        mutated = true;
-                    }
-                }
-            }
-
-            for call in &mut step.tool_calls {
-                let (cleaned_a, hits_a) = self.scan_and_redact(&call.arguments);
-                if !hits_a.is_empty() {
-                    detected_any = true;
-                    for (kind, preview) in hits_a {
-                        report.add_finding(self.build_finding(
-                            step_idx,
-                            "tool_call.arguments",
-                            &kind,
-                            &preview,
-                        ));
-                    }
-                    if redact {
-                        call.arguments = cleaned_a;
-                        mutated = true;
-                    }
-                }
-            }
+            step.visit_text_fields_mut(|field, text| {
+                let (d, m) = self.scan_and_maybe_redact(step_idx, field, text, redact, report);
+                detected_any |= d;
+                mutated |= m;
+            });
         }
 
         if detected_any && self.config.set_metadata_flag {
@@ -400,9 +362,7 @@ impl TrajectoryTransform for CredentialGuard {
         }
 
         if mutated {
-            let stripped = report.metrics.stripped_verifier_fields;
-            report.metrics = trajectory.metrics();
-            report.metrics.stripped_verifier_fields = stripped;
+            report.refresh_metrics(trajectory);
         }
         Ok(())
     }
